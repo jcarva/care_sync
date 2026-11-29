@@ -1,0 +1,29 @@
+{
+  "coverage": {
+    "global": { "lines": 80, "statements": 80, "functions": 80, "branches": 75 },
+    "domain": {
+      "glob": "src/domain/**",
+      "lines": 95,
+      "statements": 95,
+      "functions": 95,
+      "branches": 90
+    }
+  },
+  "bundle": { "firstLoadJsGzipKiB": 200 },
+  "lighthouse": {
+    "preset": "desktop",
+    "runs": 3,
+    "aggregation": "median-run",
+    "minScores": { "performance": 0.9, "accessibility": 1, "best-practices": 0.95 },
+    "warnScores": { "seo": 0.9 }
+  },
+  "plannerResponseTime": {
+    "budgetMs": 500,
+    "marginPercent": 40,
+    "statistic": "median",
+    "warmupRuns": 3,
+    "timedRuns": 15,
+    "maxSingleRunMs": 500,
+    "runner": "ubuntu-24.04"
+  }
+}
