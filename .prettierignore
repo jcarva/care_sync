@@ -1,0 +1,5 @@
+out
+.next
+coverage
+package-lock.json
+.husky/_
