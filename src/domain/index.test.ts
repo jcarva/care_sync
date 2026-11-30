@@ -10,6 +10,25 @@ describe('domain entry', () => {
     expect(WEIGHTS.continuity).toBe(35);
   });
 
+  it('exposes the time, travel and assignment functions but not the zone helper', () => {
+    for (const name of [
+      'localDay',
+      'weekOf',
+      'weekInterval',
+      'intervalMinutes',
+      'minutesPerWeek',
+      'distanceMetres',
+      'travelMinutes',
+      'assignmentList',
+      'daySequences',
+      'previousLeg',
+    ]) {
+      expect(typeof (domain as Record<string, unknown>)[name]).toBe('function');
+    }
+    expect('firstInstantAt' in domain).toBe(false);
+    expect('localDateTime' in domain).toBe(false);
+  });
+
   it('keeps the test generators out of the public entry', () => {
     expect('validSchedule' in domain).toBe(false);
     expect(Object.keys(domain).some((name) => /arbitrar/i.test(name))).toBe(false);
