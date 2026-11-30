@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { DOMAIN_MODULE } from './index';
+import * as domain from './index';
+import { SCHEDULE_ERRORS, WEIGHTS, compareIds, validateSchedule } from './index';
 
 describe('domain entry', () => {
-  it('exports the module marker', () => {
-    expect(DOMAIN_MODULE).toBe('care-sync-domain');
+  it('exposes the validator, the id comparator, the code registry and the constants', () => {
+    expect(typeof validateSchedule).toBe('function');
+    expect(typeof compareIds).toBe('function');
+    expect(SCHEDULE_ERRORS).toHaveLength(9);
+    expect(WEIGHTS.continuity).toBe(35);
+  });
+
+  it('keeps the test generators out of the public entry', () => {
+    expect('validSchedule' in domain).toBe(false);
+    expect(Object.keys(domain).some((name) => /arbitrar/i.test(name))).toBe(false);
   });
 });
