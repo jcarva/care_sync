@@ -1,19 +1,22 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { isValidPin, jobLines } from './support/workflow';
 
 const dir = '.github/workflows';
 const workflowFiles = (): string[] => readdirSync(dir).filter((name) => name.endsWith('.yml'));
 const readWorkflow = (name: string): string => readFileSync(`${dir}/${name}`, 'utf8');
-
-/** Returns the lines of one job block of a workflow. */
-function jobLines(text: string, name: string): string[] {
-  const lines = text.split('\n');
-  const start = lines.findIndex((line) => line === `  ${name}:`);
-  if (start === -1) return [];
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^ {2}\S/.test(line));
-  return end === -1 ? rest : rest.slice(0, end);
-}
 
 /** Splits job lines into step blocks, each starting at a `      - ` line. */
 function steps(lines: string[]): string[] {
@@ -35,17 +38,6 @@ function triggers(text: string): string {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^\S/.test(line));
   return (end === -1 ? rest : rest.slice(0, end)).join('\n');
-}
-
-/** A pin is `owner/repo[/path]@<40-hex SHA>` plus a `# vX.Y.Z` comment, not a placeholder. */
-function isValidPin(line: string): boolean {
-  const match =
-    /^(?:- )?uses: [\w.-]+\/[\w.-]+(?:\/[\w.-]+)*@([0-9a-f]{40}) # v(\d+)\.\d+\.\d+$/.exec(
-      line.trim(),
-    );
-  if (!match) return false;
-  const [, sha = '', major = '0'] = match;
-  return new Set(sha).size > 1 && Number(major) > 0;
 }
 
 /** Lists the ways a workflow breaks the Next build cache policy. */
@@ -156,11 +148,6 @@ describe('workflow files', () => {
     }
   });
 
-  it('accepts sub-action pins and rejects placeholders', () => {
-    expect(isValidPin(`- uses: actions/cache/restore@${SHA} # v6.1.0`)).toBe(true);
-    expect(isValidPin(`- uses: actions/cache/restore@${'0'.repeat(40)} # v6.1.0`)).toBe(false);
-  });
-
   it('gives every job a timeout', () => {
     for (const name of workflowFiles()) {
       const text = readWorkflow(name);
@@ -264,8 +251,9 @@ describe('deploy workflow', () => {
     expect(check).toContain('[0-9a-f]{40}');
     expect(check).toContain('GH_TOKEN: ${{ github.token }}');
     expect(check).toContain(
-      'gh run list --repo "$REPO" --workflow ci.yml --commit "$main_sha" --event push --status success',
+      'gh run list --repo "$REPO" --workflow ci.yml --commit "$main_sha" --event push --json status,conclusion',
     );
+    expect(check).not.toContain('--status success');
     expect(check).toContain('echo "sha=$main_sha" >> "$GITHUB_OUTPUT"');
     expect(check).toContain('deploy=true');
     expect(check).toContain('deploy=false');
@@ -302,5 +290,193 @@ describe('deploy workflow', () => {
 
   it('has no cache step', () => {
     expect(text).not.toContain('actions/cache');
+  });
+});
+
+/** Returns the dedented `run: |` script of the step with the given id in a job. */
+function stepScript(job: string, id: string): string {
+  const block = steps(jobLines(deployText(), job)).find((b) => b.includes(`id: ${id}`));
+  const lines = (block ?? '').split('\n');
+  const at = lines.findIndex((line) => /^ +run: \|$/.test(line));
+  if (at === -1) throw new Error(`run block not found for step ${id}`);
+  const body = lines.slice(at + 1);
+  const indent = /^ */.exec(body[0] ?? '')?.[0].length ?? 0;
+  return body.map((line) => line.slice(indent)).join('\n');
+}
+function deployText(): string {
+  return readWorkflow('deploy.yml');
+}
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const tempDir = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), 'workflow-policy-'));
+  tempDirs.push(dir);
+  return dir;
+};
+
+describe('deploy check step', () => {
+  const script = stepScript('check', 'head');
+  const sha = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
+  const repo = 'example/care_sync';
+
+  function run(event: string, ghLines: string[], gitOutput = `${sha}\trefs/heads/main`) {
+    const dir = tempDir();
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    const stub = (name: string, body: string): void => {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    stub('git', `printf '%s\\n' '${gitOutput}'`);
+    const lines = ghLines.map((line) => `${line}\n`).join('');
+    writeFileSync(join(dir, 'gh-output'), lines);
+    stub('gh', `printf '%s\\n' "$@" > '${join(dir, 'gh-argv')}'\ncat '${join(dir, 'gh-output')}'`);
+    const output = join(dir, 'github-output');
+    writeFileSync(output, '');
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        REPO: repo,
+        GH_TOKEN: 'unused',
+        GITHUB_EVENT_NAME: event,
+        GITHUB_OUTPUT: output,
+      },
+    });
+    return {
+      status: result.status,
+      stdout: result.stdout.split('\n').filter(Boolean),
+      outputs: readFileSync(output, 'utf8'),
+      argv: existsSync(join(dir, 'gh-argv'))
+        ? readFileSync(join(dir, 'gh-argv'), 'utf8').split('\n').slice(0, -1)
+        : [],
+    };
+  }
+
+  const failedMessage = `::error::Nothing deployed: CI did not succeed for ${sha}. Pages keeps the last deployed commit.`;
+  const pendingMessage = `::error::Nothing deployed: CI has not finished for ${sha} yet. When it passes, its own completion deploys it.`;
+  const notice = `::notice::CI has not succeeded for ${sha} yet; its own completion deploys it.`;
+
+  it('fails a manual run when the head CI run failed', () => {
+    const result = run('workflow_dispatch', ['completed/failure']);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toEqual([failedMessage]);
+    expect(result.outputs).toBe(`sha=${sha}\ndeploy=false\n`);
+  });
+
+  it('fails a manual run when the head CI run is unfinished', () => {
+    const result = run('workflow_dispatch', ['in_progress/']);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toEqual([pendingMessage]);
+    expect(result.outputs).toBe(`sha=${sha}\ndeploy=false\n`);
+  });
+
+  it('fails a manual run when there is no CI run yet', () => {
+    const result = run('workflow_dispatch', []);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toEqual([pendingMessage]);
+  });
+
+  it('deploys a manual run when any push CI run for the head succeeded', () => {
+    const result = run('workflow_dispatch', ['completed/failure', 'completed/success']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEqual([]);
+    expect(result.outputs).toBe(`sha=${sha}\ndeploy=true\n`);
+  });
+
+  it('keeps the notice for a push-triggered run after a failure', () => {
+    const result = run('workflow_run', ['completed/failure']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEqual([notice]);
+    expect(result.outputs).toBe(`sha=${sha}\ndeploy=false\n`);
+  });
+
+  it('keeps the notice for a push-triggered run while CI is queued', () => {
+    const result = run('workflow_run', ['queued/']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEqual([notice]);
+  });
+
+  it('stops when the head of main cannot be read', () => {
+    const result = run('workflow_dispatch', ['completed/success'], 'garbage');
+    expect(result.status).toBe(1);
+    expect(result.stdout).toEqual(["::error::Could not read the head of main: 'garbage'"]);
+    expect(result.outputs).not.toContain('deploy=');
+  });
+
+  it('looks up every push CI run of the head commit', () => {
+    const result = run('workflow_dispatch', ['completed/success']);
+    expect(result.argv).toEqual([
+      'run',
+      'list',
+      '--repo',
+      repo,
+      '--workflow',
+      'ci.yml',
+      '--commit',
+      sha,
+      '--event',
+      'push',
+      '--json',
+      'status,conclusion',
+      '-q',
+      '.[] | "\\(.status)/\\(.conclusion)"',
+    ]);
+  });
+});
+
+describe('deploy digest step', () => {
+  const script = stepScript('build', 'digest');
+
+  function run(withIndex: boolean) {
+    const dir = tempDir();
+    if (withIndex) {
+      mkdirSync(join(dir, 'out'));
+      writeFileSync(join(dir, 'out', 'index.html'), 'x');
+    }
+    const output = join(dir, 'github-output');
+    writeFileSync(output, '');
+    const result = spawnSync('bash', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_OUTPUT: output },
+    });
+    return {
+      status: result.status,
+      stdout: result.stdout.split('\n').filter(Boolean),
+      outputs: readFileSync(output, 'utf8'),
+    };
+  }
+
+  it('sets pipefail and checks for out/index.html before hashing and uploading', () => {
+    const lines = script.split('\n');
+    expect(lines[0]).toBe('set -euo pipefail');
+    const check = script.indexOf('[ ! -f out/index.html ]');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(script.indexOf('sha256sum'));
+    const blocks = steps(jobLines(deployText(), 'build'));
+    const digestAt = blocks.findIndex((b) => b.includes('id: digest'));
+    const uploadAt = blocks.findIndex((b) => b.includes('uses: actions/upload-pages-artifact@'));
+    expect(digestAt).toBeGreaterThan(-1);
+    expect(digestAt).toBeLessThan(uploadAt);
+  });
+
+  it('fails without out/index.html and writes no output', () => {
+    const result = run(false);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toEqual(['::error::out/index.html is missing; nothing to upload.']);
+    expect(result.outputs).toBe('');
+  });
+
+  it('writes the SHA-256 of out/index.html', () => {
+    const result = run(true);
+    expect(result.status).toBe(0);
+    expect(result.outputs).toBe(
+      'sha256=2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\n',
+    );
   });
 });

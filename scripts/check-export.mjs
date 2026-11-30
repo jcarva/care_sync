@@ -1,11 +1,17 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkRefs, collectAssetRefs, fileExistsIn } from './lib/export-check.mjs';
+import { checkRefs, collectAssetRefs, fileExistsIn, findSymlinks } from './lib/export-check.mjs';
 import { createStaticServer } from './lib/static-server.mjs';
 
 const BASE_PATH = '/care_sync';
 const OUT = 'out';
 const problems = [];
+
+if (existsSync(OUT)) {
+  for (const link of findSymlinks(OUT)) {
+    problems.push(`${OUT}/${link} is a symbolic link; the Pages upload would publish its target`);
+  }
+}
 
 for (const file of ['index.html', '404.html']) {
   if (!existsSync(join(OUT, file))) problems.push(`${OUT}/${file} is missing`);

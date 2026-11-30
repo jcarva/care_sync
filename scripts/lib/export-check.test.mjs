@@ -1,8 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { checkRefs, collectAssetRefs, fileExistsIn } from './export-check.mjs';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { checkRefs, collectAssetRefs, fileExistsIn, findSymlinks } from './export-check.mjs';
 
 const basePath = '/care_sync';
 const exists = (path) => path !== '/_next/static/missing.js';
@@ -72,5 +74,51 @@ describe('checkRefs', () => {
         '<a href="https://example.org/">x</a><img src="data:image/png;base64,AAAA"><img src="a.png">',
       ),
     ).toEqual([]);
+  });
+});
+
+const roots = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/** Creates a minimal valid export in a temp dir; returns the dir and its `out/` path. */
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'export-check-'));
+  roots.push(dir);
+  const out = join(dir, 'out');
+  mkdirSync(join(out, '_next', 'static'), { recursive: true });
+  writeFileSync(join(out, 'index.html'), '<html><body><h1>CareSync</h1></body></html>');
+  writeFileSync(join(out, '404.html'), '<html><body>Not found</body></html>');
+  writeFileSync(join(dir, 'secret.txt'), 'outside');
+  return { dir, out };
+}
+
+describe('findSymlinks', () => {
+  it('returns nothing for a tree without links', () => {
+    expect(findSymlinks(fixture().out)).toEqual([]);
+  });
+
+  it('lists file and directory links, sorted, without following them', () => {
+    const { dir, out } = fixture();
+    symlinkSync(join(dir, 'secret.txt'), join(out, 'leak.txt'));
+    symlinkSync(dir, join(out, '_next', 'dir'));
+    expect(findSymlinks(out)).toEqual(['_next/dir', 'leak.txt']);
+  });
+});
+
+describe('check-export command line', () => {
+  const script = fileURLToPath(new URL('../check-export.mjs', import.meta.url));
+  const run = (cwd) => spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' });
+
+  it('passes on a valid export and fails once it holds a symbolic link', () => {
+    const { dir, out } = fixture();
+    expect(run(dir).status).toBe(0);
+    symlinkSync(join(dir, 'secret.txt'), join(out, 'leak.txt'));
+    const result = run(dir);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'out/leak.txt is a symbolic link; the Pages upload would publish its target',
+    );
   });
 });
