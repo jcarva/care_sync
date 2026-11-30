@@ -1,5 +1,5 @@
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 const TAG_RE = /<(script|link|img)\b([^>]*)>/gi;
 
@@ -55,4 +55,21 @@ export function fileExistsIn(root) {
       return false;
     }
   };
+}
+
+/**
+ * Lists every symbolic link under `root` as a path relative to `root`, sorted.
+ * Links are not followed: the Pages upload would publish their targets.
+ */
+export function findSymlinks(root) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isSymbolicLink()) found.push(relative(root, path));
+      else if (entry.isDirectory()) walk(path);
+    }
+  };
+  walk(root);
+  return found.sort();
 }
