@@ -25,12 +25,26 @@ describe('domain entry', () => {
       'atRisk',
       'weeklyMinutes',
       'uncovered',
+      'checkEligibility',
+      'rankCandidates',
     ]) {
       expect(typeof (domain as Record<string, unknown>)[name]).toBe('function');
     }
     expect('firstInstantAt' in domain).toBe(false);
     expect('localDateTime' in domain).toBe(false);
-    for (const name of ['brokenBuffers', 'assignmentsByCaregiver', 'clientLocator', 'MINUTE_MS']) {
+    for (const name of [
+      'brokenBuffers',
+      'assignmentsByCaregiver',
+      'clientLocator',
+      'MINUTE_MS',
+      'score',
+      'indexSchedule',
+      'failingFilters',
+      'legInto',
+      'minutesInWeek',
+      'points',
+      'ratio',
+    ]) {
       expect(name in domain).toBe(false);
     }
   });

@@ -5,6 +5,7 @@
  * clock nor a random source: everything it needs comes in as arguments.
  */
 export * from './assignments';
+export * from './candidates';
 export * from './codes';
 export * from './constants';
 export * from './hours';
