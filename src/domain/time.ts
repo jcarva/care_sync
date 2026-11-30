@@ -1,8 +1,7 @@
-import { WEEK_START } from './constants';
+import { MAX_INSTANT, MIN_INSTANT, WEEK_START } from './constants';
 import type { Instant, Interval, LocalDate, WeekMinutes } from './types';
+import { MINUTE_MS } from './units';
 import { addDays, firstInstantAt, localDateTime, weekdayOf } from './zone';
-
-const MINUTE_MS = 60_000;
 
 /** The Toronto calendar day of an instant in the supported range. */
 export function localDay(instant: Instant): LocalDate {
@@ -27,8 +26,20 @@ export function intervalMinutes(interval: Interval): number {
   return (interval.end - interval.start) / MINUTE_MS;
 }
 
-/** Splits an interval at local week starts; weeks with no minutes are left out. */
+/**
+ * Splits an interval at local week starts; weeks with no minutes are left out.
+ *
+ * Precondition: `start <= end`, both inside `[MIN_INSTANT, MAX_INSTANT]`. An empty interval
+ * gives `[]`. Anything else throws a `RangeError`, so the loop is bounded for every input.
+ */
 export function minutesPerWeek(interval: Interval): WeekMinutes[] {
+  if (!(
+    MIN_INSTANT <= interval.start &&
+    interval.start <= interval.end &&
+    interval.end <= MAX_INSTANT
+  )) {
+    throw new RangeError('Interval must satisfy start <= end inside the supported range');
+  }
   const result: WeekMinutes[] = [];
   let week = weekOf(localDay(interval.start));
   for (;;) {

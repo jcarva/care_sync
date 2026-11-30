@@ -11,10 +11,11 @@ import {
 } from '../codes';
 import { MAX_INSTANT, MIN_INSTANT } from '../constants';
 import type { Absence, Caregiver, Client, GeoPoint, Id, Interval, Schedule, Visit } from '../types';
+import { MINUTE_MS } from '../units';
 
 /** Sunday 2027-03-07 00:00 in Toronto (UTC-5). */
 const BASE_MS = Date.UTC(2027, 2, 7, 5);
-const MINUTE_MS = 60_000;
+
 /** 21 days; includes the 2027-03-14 spring-forward. */
 const SPAN_MIN = 21 * 24 * 60;
 
@@ -180,4 +181,23 @@ export function validSchedule(): fc.Arbitrary<Schedule> {
         }),
       ),
     );
+}
+
+const shuffledCopy = <T>(values: readonly T[]): fc.Arbitrary<T[]> =>
+  fc.shuffledSubarray([...values], { minLength: values.length });
+
+/** The same schedule with every list (and every availability list) in a generated order. */
+export function reordered(schedule: Schedule): fc.Arbitrary<Schedule> {
+  return fc.record({
+    caregivers: fc
+      .tuple(
+        ...schedule.caregivers.map((c) =>
+          shuffledCopy(c.availability).map((availability): Caregiver => ({ ...c, availability })),
+        ),
+      )
+      .chain(shuffledCopy),
+    clients: shuffledCopy(schedule.clients),
+    visits: shuffledCopy(schedule.visits),
+    absences: shuffledCopy(schedule.absences),
+  });
 }

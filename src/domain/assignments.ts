@@ -1,9 +1,7 @@
-import { compareIds } from './ids';
+import { byStartThenId } from './lookup';
 import { localDay } from './time';
 import { travelMinutes } from './travel';
-import type { Caregiver, DaySequence, Id, PreviousLeg, Schedule, Visit } from './types';
-
-const byStartThenId = (a: Visit, b: Visit): number => a.start - b.start || compareIds(a.id, b.id);
+import type { Caregiver, DaySequence, Id, LocalDate, PreviousLeg, Schedule, Visit } from './types';
 
 /** The visits assigned to a caregiver, ordered by start and then id. Unknown caregiver: empty. */
 export function assignmentList(schedule: Schedule, caregiverId: Id): Visit[] {
@@ -12,7 +10,7 @@ export function assignmentList(schedule: Schedule, caregiverId: Id): Visit[] {
 
 /** The assignment list grouped by the local day each visit starts on, days ascending. */
 export function daySequences(schedule: Schedule, caregiverId: Id): DaySequence[] {
-  const groups: { day: string; visits: Visit[] }[] = [];
+  const groups: { day: LocalDate; visits: Visit[] }[] = [];
   for (const visit of assignmentList(schedule, caregiverId)) {
     const day = localDay(visit.start);
     const last = groups[groups.length - 1];

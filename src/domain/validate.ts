@@ -14,8 +14,7 @@ import type { ScheduleError } from './codes';
 import { MAX_INSTANT, MIN_INSTANT } from './constants';
 import { compareIds } from './ids';
 import type { GeoPoint, Id, Interval, Schedule, ScheduleIssue } from './types';
-
-const MINUTE_MS = 60_000;
+import { MINUTE_MS } from './units';
 
 function isValidInstant(value: number): boolean {
   return (

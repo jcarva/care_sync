@@ -100,6 +100,29 @@ describe('minutesPerWeek', () => {
     expect(result.reduce((sum, entry) => sum + entry.minutes, 0)).toBe(3 * 24 * 60);
   });
 
+  it('gives nothing for an empty interval, mid-week or at a week start', () => {
+    const midWeek = Date.UTC(2027, 5, 15, 13);
+    expect(minutesPerWeek({ start: midWeek, end: midWeek })).toEqual([]);
+    const sunday = weekInterval('2027-06-20').start;
+    expect(minutesPerWeek({ start: sunday, end: sunday })).toEqual([]);
+  });
+
+  it('rejects an interval that is reversed, not a number or outside the supported range', () => {
+    const t = Date.UTC(2027, 5, 15, 13);
+    expect(() => minutesPerWeek({ start: t, end: t - 60_000 })).toThrow(RangeError);
+    expect(() => minutesPerWeek({ start: t, end: Number.NaN })).toThrow(RangeError);
+    expect(() => minutesPerWeek({ start: Number.NaN, end: t })).toThrow(RangeError);
+    expect(() => minutesPerWeek({ start: MIN_INSTANT - 60_000, end: t })).toThrow(RangeError);
+    expect(() => minutesPerWeek({ start: t, end: MAX_INSTANT + 60_000 })).toThrow(RangeError);
+  });
+
+  it('accepts an interval spanning the whole supported range', () => {
+    const result = minutesPerWeek({ start: MIN_INSTANT, end: MAX_INSTANT });
+    expect(result.reduce((sum, e) => sum + e.minutes, 0)).toBe(
+      (MAX_INSTANT - MIN_INSTANT) / 60_000,
+    );
+  });
+
   it('adds up to the interval length with positive entries and consecutive weeks', () => {
     fc.assert(
       fc.property(validSchedule(), (schedule) => {

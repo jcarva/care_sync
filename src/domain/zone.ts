@@ -11,8 +11,8 @@
  */
 import { TIME_ZONE } from './constants';
 import type { Instant, LocalDate } from './types';
+import { MINUTE_MS } from './units';
 
-const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
 const formatter = new Intl.DateTimeFormat('en-US', {
