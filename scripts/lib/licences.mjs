@@ -106,7 +106,7 @@ export function checkLicences(lock, policy) {
       counts,
     };
   }
-  const entries = Object.entries(lock.packages ?? {}).filter(
+  const entries = Object.entries(lock.packages).filter(
     ([path, entry]) => path !== '' && !entry.link,
   );
   if (entries.length === 0) {
@@ -120,6 +120,12 @@ export function checkLicences(lock, policy) {
     for (const name of exception.packages ?? []) {
       exceptionLicences.set(name, [...(exceptionLicences.get(name) ?? []), exception.licence]);
     }
+  }
+  const defaultSets = { base: allowed, withDev: new Set([...allowed, ...devOnly]) };
+  const setsByName = new Map();
+  for (const [name, licences] of exceptionLicences) {
+    const base = new Set([...allowed, ...licences]);
+    setsByName.set(name, { base, withDev: new Set([...base, ...devOnly]) });
   }
 
   for (const exception of exceptions) {
@@ -150,10 +156,9 @@ export function checkLicences(lock, policy) {
     }
     counts[entry.license] = (counts[entry.license] ?? 0) + 1;
     const name = nameOf(path);
-    const base = new Set([...allowed, ...(exceptionLicences.get(name) ?? [])]);
+    const { base, withDev } = setsByName.get(name) ?? defaultSets;
     const tree = parseLicence(entry.license);
     if (isAllowed(tree, base)) continue;
-    const withDev = new Set([...base, ...devOnly]);
     if (entry.dev === true && isAllowed(tree, withDev)) continue;
     problems.push(
       `${label}: licence "${entry.license}" is not allowed` +

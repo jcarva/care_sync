@@ -129,6 +129,26 @@ describe('checkLicences: exception scope', () => {
   });
 });
 
+describe('checkLicences: exception sets per package', () => {
+  it('keeps the exception and the dev-only allowance separate for each package', () => {
+    const custom = {
+      ...policy,
+      exceptions: [{ licence: 'LGPL-3.0-or-later', packages: ['named'], reason: 'x' }],
+    };
+    const lock = lockOf({
+      'node_modules/named': { version: '1.0.0', license: 'LGPL-3.0-or-later' },
+      'node_modules/named-dev': { version: '1.0.0', license: 'MPL-2.0', dev: true },
+      'node_modules/plain': { version: '1.0.0', license: 'LGPL-3.0-or-later' },
+      'node_modules/plain-runtime': { version: '1.0.0', license: 'MPL-2.0' },
+    });
+    const { problems } = checkLicences(lock, custom);
+    expect(problems).toEqual([
+      'node_modules/plain@1.0.0: licence "LGPL-3.0-or-later" is not allowed',
+      'node_modules/plain-runtime@1.0.0: licence "MPL-2.0" is not allowed for runtime dependencies',
+    ]);
+  });
+});
+
 describe('checkLicences: paths without node_modules', () => {
   it('uses the whole path as the package name for a workspace entry', () => {
     const custom = {
