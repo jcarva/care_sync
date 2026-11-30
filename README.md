@@ -15,7 +15,13 @@ The scoring and planning are **rule-based and deterministic**: every recommendat
 > **Showcase project.** CareSync is a portfolio project, not a commercial product. **All data is synthetic**: no real people, clients or health information.
 
 ## Planned stack
+
 Next.js (static export) · React · TypeScript · styled-components, CSS Modules and Sass with design tokens · Storybook · Mock Service Worker against an OpenAPI contract · English and French.
 
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, scripts and budgets. Run `npm run verify` before opening a pull request.
+
 ## License
+
 [MIT](LICENSE)
