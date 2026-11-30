@@ -1,6 +1,13 @@
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { checkRefs, collectAssetRefs, fileExistsIn, findSymlinks } from './lib/export-check.mjs';
+import { join, relative, sep } from 'node:path';
+import {
+  checkRefs,
+  collectAssetRefs,
+  fileExistsIn,
+  findSymlinks,
+  pageUrlFor,
+  resolveRef,
+} from './lib/export-check.mjs';
 import { createStaticServer } from './lib/static-server.mjs';
 
 const BASE_PATH = '/care_sync';
@@ -31,12 +38,21 @@ const assets = new Set();
 if (problems.length === 0) {
   const exists = fileExistsIn(OUT);
   for (const file of htmlFiles(OUT)) {
+    const name = relative(OUT, file).split(sep).join('/');
+    const pageUrl = pageUrlFor(name, BASE_PATH);
     const refs = collectAssetRefs(readFileSync(file, 'utf8'));
-    for (const problem of checkRefs(refs, { basePath: BASE_PATH, exists })) {
+    const servedAnywhere = name === '404.html';
+    for (const problem of checkRefs(refs, {
+      basePath: BASE_PATH,
+      exists,
+      pageUrl,
+      servedAnywhere,
+    })) {
       problems.push(`${file}: ${problem}`);
     }
     for (const { url } of refs) {
-      if (url.startsWith(`${BASE_PATH}/`)) assets.add(url.split(/[?#]/)[0]);
+      const ref = resolveRef(url, pageUrl);
+      if (ref.kind === 'local' && ref.path.startsWith(`${BASE_PATH}/`)) assets.add(ref.path);
     }
   }
 }
@@ -54,6 +70,7 @@ if (problems.length === 0) {
   await expectStatus(`${BASE_PATH}/`, 200, (body) => /<h1[^>]*>CareSync<\/h1>/.test(body));
   for (const asset of assets) await expectStatus(asset, 200);
   await expectStatus('/', 404);
+  await expectStatus(`${BASE_PATH}/no-such-page/`, 404, (body) => /not found/i.test(body));
   server.close();
 }
 
