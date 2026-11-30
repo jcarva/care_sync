@@ -20,7 +20,14 @@ export default defineConfig([
     files: [`src/domain/**/*.${EXT}`],
     plugins: { domain },
     rules: {
-      'domain/allowed-imports': ['error', { root: domainRoot, packages: [] }],
+      'domain/allowed-imports': [
+        'error',
+        {
+          root: domainRoot,
+          packages: [],
+          testOnly: [path.join(domainRoot, 'testing')],
+        },
+      ],
       'no-restricted-syntax': [
         'error',
         {

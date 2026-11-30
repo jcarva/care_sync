@@ -369,17 +369,17 @@ describe('domain module loads other than static imports', () => {
     [
       'a glob inside the domain',
       'src/domain/a.ts',
-      "export const a = import.meta.glob('./rules/*.ts');\n",
+      "export const a = import.meta.glob('./rules/a.ts');\n",
     ],
     [
       'a glob with a negated pattern',
       'src/domain/a.ts',
-      "export const a = import.meta.glob(['./b/*.ts', '!./b/x.ts']);\n",
+      "export const a = import.meta.glob(['./b/a.ts', '!./b/x.ts']);\n",
     ],
     [
       'a glob up to the domain root',
       'src/domain/sub/a.ts',
-      "export const a = import.meta.glob('../*.ts');\n",
+      "export const a = import.meta.glob('../index.ts');\n",
     ],
     [
       'vi.importActual and vi.importMock inside the domain',
@@ -495,6 +495,216 @@ describe('domain bans on performance, crypto and indirect member access', () => 
   });
 }, 30_000);
 
+const TEST_ONLY = /only by test files/;
+const VITEST = "import { vi } from 'vitest';\n";
+
+describe('domain vi module mocks', () => {
+  const failing: [string, RegExp][] = [
+    ["vi.mock('../app/x');", OUTSIDE],
+    ["vi.doMock('react');", OUTSIDE],
+    ["vi.unmock('node:fs');", OUTSIDE],
+    ["vi.doUnmock('@/app/x');", OUTSIDE],
+    ["vi.mock(import('../app/x'), () => ({}));", OUTSIDE],
+    ['export const f = (p: string) => vi.mock(p);', UNCHECKED],
+    ['export const f = (n: string) => vi.doMock(`./${n}`);', UNCHECKED],
+    ['vi.unmock();', UNCHECKED],
+    ["export const f = (p: string) => vi['doUnmock'](p);", UNCHECKED],
+    ['export const f = (p: string) => vi?.mock(p);', UNCHECKED],
+  ];
+
+  it.each(failing)('reports %s', async (code, pattern) => {
+    const messages = await messagesOf(VITEST + code, 'src/domain/a.test.ts', IMPORT_RULE);
+    expect(messages.some((message) => pattern.test(message.message))).toBe(true);
+  });
+
+  it('reports a typed mock path once as outside and not as unchecked', async () => {
+    const messages = await messagesOf(
+      VITEST + "vi.mock(import('../app/x'), () => ({}));",
+      'src/domain/a.test.ts',
+      IMPORT_RULE,
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.message).toMatch(OUTSIDE);
+  });
+
+  const passing = [
+    "vi.mock('./b');",
+    "vi.doMock('../c');",
+    "vi.unmock('./b');",
+    "vi.doUnmock('../c');",
+    "vi.mock(import('./b'), () => ({}));",
+    "vi.mock('fast-check');",
+    'export const f = (x: () => number) => vi.mocked(x);',
+  ];
+
+  it.each(passing)('allows %s', async (code) => {
+    const messages = await messagesOf(VITEST + code, 'src/domain/sub/a.test.ts', IMPORT_RULE);
+    expect(messages).toEqual([]);
+  });
+}, 30_000);
+
+describe('domain test-only folder', () => {
+  const failing: [string, string, string][] = [
+    [
+      'src/domain/a.ts',
+      "import { validSchedule } from './testing/arbitraries';\nexport const a = validSchedule;\n",
+      'static import',
+    ],
+    ['src/domain/a.ts', "export * from './testing/arbitraries';\n", 'export all'],
+    ['src/domain/a.ts', "export const a = import('./testing/arbitraries');\n", 'dynamic import'],
+    [
+      'src/domain/a.ts',
+      "import type { X } from './testing/arbitraries';\nexport type Y = X;\n",
+      'type import',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob('./testing/*.ts');\n",
+      'glob into the folder',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob('./**/*.ts');\n",
+      'glob that may descend into it',
+    ],
+    [
+      'src/domain/a.ts',
+      '/// <reference path="./testing/x.d.ts" />\nexport const a = 1;\n',
+      'path reference',
+    ],
+    ['src/domain/sub/a.ts', "import '../testing';\n", 'folder import from a subfolder'],
+    ['src/domain/a.ts', "export * from './validate.test';\n", 'export of a test file'],
+    [
+      'src/domain/a.ts',
+      "import x from './validate.test.ts';\nexport const a = x;\n",
+      'import of a test file',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob('./*.ts');\n",
+      'flat glob that may match a test file',
+    ],
+    ['src/domain/a.ts', "export const a = import.meta.glob('./*');\n", 'glob of any file'],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob('./rules/**/*.ts');\n",
+      'recursive glob that may match a test file',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob('./rules/*.rule.ts');\n",
+      'glob that may match a prefixed test file',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob(['./rules/a.ts', '!./*.ts']);\n",
+      'negated glob that may match a test file',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob('./rules/a.test.ts');\n",
+      'literal test file glob',
+    ],
+    ['src/domain/a.ts', "import './testing?x';\n", 'query on the folder'],
+    ['src/domain/a.ts', "import './testing#x';\n", 'hash on the folder'],
+    ['src/domain/a.ts', "import './validate.test?raw';\n", 'query on a test file'],
+    [
+      'src/domain/a.ts',
+      "export type T = import('./testing/arbitraries').X;\n",
+      'import type expression',
+    ],
+    ['src/domain/a.ts', "export const a = require('./testing/arbitraries');\n", 'require'],
+    ['src/domain/a.ts', "export { x } from './testing/arbitraries';\n", 'named re-export'],
+    [
+      'src/domain/a.ts',
+      '/// <reference types="./testing/x" />\nexport const a = 1;\n',
+      'types reference',
+    ],
+    [
+      'src/domain/a.ts',
+      '/// <reference path="testing/x.d.ts" />\nexport const a = 1;\n',
+      'path reference without a dot',
+    ],
+    [
+      'src/domain/a.ts',
+      '/// <reference path="./testing?x" />\nexport const a = 1;\n',
+      'path reference with a query',
+    ],
+  ];
+
+  it.each(failing.map(([file, code, label]) => [label, file, code] as const))(
+    'rejects %s',
+    async (_label, file, code) => {
+      const messages = await messagesOf(code, file, IMPORT_RULE);
+      expect(messages.some((message) => TEST_ONLY.test(message.message))).toBe(true);
+    },
+  );
+
+  const passing: [string, string, string][] = [
+    [
+      'src/domain/a.test.ts',
+      "import { validSchedule } from './testing/arbitraries';\nexport const a = validSchedule;\n",
+      'a test file',
+    ],
+    [
+      'src/domain/testing/b.ts',
+      "import { validSchedule } from './arbitraries';\nexport const a = validSchedule;\n",
+      'the folder itself',
+    ],
+    [
+      'src/domain/a.ts',
+      "import { x } from './testing-extra/x';\nexport const a = x;\n",
+      'a sibling with a similar name',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob('./rules/a.ts');\n",
+      'a literal glob in another folder',
+    ],
+    [
+      'src/domain/a.ts',
+      "export const a = import.meta.glob(['./rules/a.ts', '!./testing/x.ts']);\n",
+      'a negated literal pattern',
+    ],
+    [
+      'src/domain/a.test.ts',
+      "import x from './validate.test';\nexport const a = x;\nexport const g = import.meta.glob('./*.ts');\n",
+      'a test file importing a test file and a glob',
+    ],
+  ];
+
+  it.each(passing.map(([file, code, label]) => [label, file, code] as const))(
+    'allows %s',
+    async (_label, file, code) => {
+      const messages = await messagesOf(code, file, IMPORT_RULE);
+      expect(messages.some((message) => TEST_ONLY.test(message.message))).toBe(false);
+    },
+  );
+
+  it('keeps the test-only message distinct from the other messages', async () => {
+    const [testOnly] = await messagesOf(
+      "import '../testing';\n",
+      'src/domain/sub/a.ts',
+      IMPORT_RULE,
+    );
+    const [outside] = await messagesOf(
+      "import '../../app/x';\n",
+      'src/domain/sub/a.ts',
+      IMPORT_RULE,
+    );
+    const [unchecked] = await messagesOf(
+      'export const f = (p: string) => require(p);\n',
+      'src/domain/a.ts',
+      IMPORT_RULE,
+    );
+    expect(testOnly?.message).toMatch(TEST_ONLY);
+    expect(outside?.message).toMatch(OUTSIDE);
+    expect(unchecked?.message).toMatch(UNCHECKED);
+    const texts = new Set([testOnly?.message, outside?.message, unchecked?.message]);
+    expect(texts.size).toBe(3);
+  });
+}, 30_000);
+
 describe('domain import rule configuration', () => {
   const domainFile = path.resolve(import.meta.dirname, '../src/domain/a.js');
   const withOption = async (option: unknown) => {
@@ -537,6 +747,19 @@ describe('domain import rule configuration', () => {
     await expect(withOption(['error', { root: 'src/domain' }])).rejects.toThrow(/absolute/);
   });
 
+  it('rejects a relative testOnly path', async () => {
+    const root = path.resolve(import.meta.dirname, '../src/domain');
+    await expect(withOption(['error', { root, testOnly: ['src/domain/testing'] }])).rejects.toThrow(
+      /absolute/,
+    );
+  });
+
+  it('accepts an absolute testOnly path', async () => {
+    const root = path.resolve(import.meta.dirname, '../src/domain');
+    const [result] = await withOption(['error', { root, testOnly: [path.join(root, 'testing')] }]);
+    expect(result?.messages).toEqual([]);
+  });
+
   it('accepts an absolute root', async () => {
     const root = path.resolve(import.meta.dirname, '../src/domain');
     const [result] = await withOption(['error', { root }]);
@@ -550,5 +773,19 @@ describe('contributing note', () => {
     const section = text.split('## Domain module')[1]?.split('\n## ')[0] ?? '';
     expect(section).toContain('aliases');
     expect(section).toContain('not detected');
+    for (const word of [
+      'destructuring',
+      'vi.mock',
+      'new URL',
+      'vi.doUnmock',
+      'braces',
+      'backslashes',
+      '`base`',
+    ]) {
+      expect(section).toContain(word);
+    }
+    expect(section).toMatch(/Production domain files may not import `src\/domain\/testing\/`/);
+    expect(section).toContain('`*.test.*`');
+    expect(section).toContain('negated');
   });
 });
