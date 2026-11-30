@@ -14,6 +14,10 @@ The scoring and planning are **rule-based and deterministic**: every recommendat
 > **Status:** early development.
 > **Showcase project.** CareSync is a portfolio project, not a commercial product. **All data is synthetic**: no real people, clients or health information.
 
+## Live app
+
+The app is at <https://jcarva.github.io/care_sync/>. It is deployed from `main` after CI passes, and can be redeployed from the Actions tab ("Deploy", then "Run workflow").
+
 ## Planned stack
 
 Next.js (static export) · React · TypeScript · styled-components, CSS Modules and Sass with design tokens · Storybook · Mock Service Worker against an OpenAPI contract · English and French.

@@ -1,0 +1,108 @@
+name: Deploy
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false
+env:
+  HUSKY: '0'
+  NEXT_TELEMETRY_DISABLED: '1'
+jobs:
+  check:
+    if: >-
+      (github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+      deploy: ${{ steps.head.outputs.deploy }}
+    steps:
+      - id: head
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main_sha="$(git ls-remote "https://github.com/$REPO" refs/heads/main | cut -f1)"
+          if ! [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not read the head of main: '$main_sha'"
+            exit 1
+          fi
+          echo "sha=$main_sha" >> "$GITHUB_OUTPUT"
+          passed="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$main_sha" --event push --status success --json databaseId -q length)"
+          if [ "$passed" -gt 0 ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CI has not succeeded for $main_sha yet; its own completion deploys it."
+          fi
+  build:
+    needs: check
+    if: needs.check.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      index-sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify:build
+      - id: digest
+        run: echo "sha256=$(sha256sum out/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: out/
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
+      - name: Check the served page
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.index-sha256 }}
+        run: |
+          case "$PAGE_URL" in
+            */care_sync/) ;;
+            *) echo "::error::Unexpected page URL: $PAGE_URL"; exit 1 ;;
+          esac
+          for attempt in $(seq 1 12); do
+            actual="$(curl -fsS --max-time 20 --connect-timeout 10 "$PAGE_URL?deploy=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)"
+            if [ "$actual" = "$EXPECTED_SHA256" ]; then
+              echo "Served page matches the build."
+              exit 0
+            fi
+            echo "Attempt $attempt: served page does not match yet."
+            sleep 10
+          done
+          echo "::error::The served page does not match the built index.html."
+          exit 1
