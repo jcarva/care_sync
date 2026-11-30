@@ -27,12 +27,12 @@ Husky runs `lint-staged` before each commit (ESLint and Prettier on staged files
 
 ## Domain module
 
-`src/domain/` holds the pure scheduling logic. ESLint enforces these rules there, tests included:
+`src/domain/` holds the pure scheduling logic. Lint matches the code as written, so aliases (`const D = Date; D.now()`), destructuring (`const { now } = Date`), access through `globalThis` or `window`, namespace or indirect calls (`v.vi.importActual`, `(0, vi.importActual)()`, `.call`), `vi.mock` factories and `new URL(…, import.meta.url)` are not detected, and review covers those. ESLint enforces these rules there, tests included:
 
-- It imports only files inside `src/domain/`. No UI, framework, Node or alias (`@/`) imports.
+- It imports only files inside `src/domain/`. No UI, framework, Node or alias (`@/`) imports. This covers static and dynamic imports, `import.meta.glob`, `vi.importActual` / `vi.importMock` and `/// <reference types|path>`. A module path that is not a fixed string is rejected.
 - Test files (`*.test.*`) and `src/domain/testing/` may also import `fast-check` and `vitest`. Shared test helpers such as arbitraries go in `src/domain/testing/`, which is left out of coverage.
-- No clock or random reads: no `Date.now()`, no `new Date()` without arguments or with a spread, no `Date()`, no `Math.random()`, including `["now"]`-style member access. Pass the current time in as an argument.
-- No `localeCompare`: compare with explicit `<` and `>` so the order does not depend on the locale.
+- No clock or random reads: no `Date.now()`, no `new Date()` without arguments or with a spread, no `Date()`, no `Math.random()`, no `performance.now()`, no `crypto.randomUUID()`, no `crypto.getRandomValues()`, in direct, bracket (`["now"]`) or template-literal access. Pass time, ids and random values in as arguments.
+- No `localeCompare` in direct, bracket or template-literal access: compare with explicit `<` and `>` so the order does not depend on the locale.
 
 Domain conventions:
 

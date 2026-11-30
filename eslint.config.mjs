@@ -6,7 +6,7 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 import domain from './eslint/rules/domain-imports.mjs';
 import prettier from 'eslint-config-prettier/flat';
 
-const EXT = '{ts,tsx,mts,cts,js,mjs,cjs}';
+const EXT = '{ts,tsx,mts,cts,js,jsx,mjs,cjs}';
 const domainRoot = path.resolve(import.meta.dirname, 'src/domain');
 
 export default defineConfig([
@@ -25,7 +25,7 @@ export default defineConfig([
         'error',
         {
           selector:
-            "MemberExpression[object.name='Date']:matches([property.name='now'], [property.value='now'], [property.quasis.0.value.cooked='now'])",
+            "MemberExpression[object.name='Date']:matches([computed=false][property.name='now'], [property.value='now'], [property.quasis.0.value.cooked='now'])",
           message:
             'Domain code must not read the clock: Date.now is not allowed, take the current time as an input.',
         },
@@ -44,12 +44,30 @@ export default defineConfig([
         },
         {
           selector:
-            "MemberExpression[object.name='Math']:matches([property.name='random'], [property.value='random'], [property.quasis.0.value.cooked='random'])",
+            "MemberExpression[object.name='Math']:matches([computed=false][property.name='random'], [property.value='random'], [property.quasis.0.value.cooked='random'])",
           message: 'Domain code must be deterministic: Math.random is not allowed.',
         },
         {
           selector:
-            "MemberExpression:matches([property.name='localeCompare'], [property.value='localeCompare'])",
+            "MemberExpression[object.name='performance']:matches([computed=false][property.name='now'], [property.value='now'], [property.quasis.0.value.cooked='now'])",
+          message:
+            'Domain code must not read the clock: performance.now is not allowed, take the current time as an input.',
+        },
+        {
+          selector:
+            "MemberExpression[object.name='crypto']:matches([computed=false][property.name='randomUUID'], [property.value='randomUUID'], [property.quasis.0.value.cooked='randomUUID'])",
+          message:
+            'Domain code must be deterministic: crypto.randomUUID is not allowed, take ids as an input.',
+        },
+        {
+          selector:
+            "MemberExpression[object.name='crypto']:matches([computed=false][property.name='getRandomValues'], [property.value='getRandomValues'], [property.quasis.0.value.cooked='getRandomValues'])",
+          message:
+            'Domain code must be deterministic: crypto.getRandomValues is not allowed, take random values as an input.',
+        },
+        {
+          selector:
+            "MemberExpression:matches([computed=false][property.name='localeCompare'], [property.value='localeCompare'], [property.quasis.0.value.cooked='localeCompare'])",
           message:
             'localeCompare depends on the runtime locale: compare with explicit < and > instead.',
         },
