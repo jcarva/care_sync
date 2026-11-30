@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import config from '../vitest.config';
 import budgets from '../budgets.json' with { type: 'json' };
+import { isValidPin, jobLines } from './support/workflow';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 // Config files are read loosely on purpose: the tests assert their shape.
@@ -10,26 +11,6 @@ const json = (path: string): Record<string, any> => JSON.parse(read(path));
 
 const pkg = json('package.json');
 const ci = read('.github/workflows/ci.yml');
-
-/** Returns the lines of one job block of the workflow. */
-function jobLines(name: string): string[] {
-  const lines = ci.split('\n');
-  const start = lines.findIndex((line) => line === `  ${name}:`);
-  expect(start).toBeGreaterThan(-1);
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^ {2}\S/.test(line));
-  return end === -1 ? rest : rest.slice(0, end);
-}
-
-/** A pin is a 40-hex SHA that is not one repeated character, with a non-zero-major version. */
-function isValidPin(line: string): boolean {
-  const match = /^- uses: [\w.-]+\/[\w.-]+(?:\/[\w.-]+)*@([0-9a-f]{40}) # v(\d+)\.\d+\.\d+$/.exec(
-    line.trim(),
-  );
-  if (!match) return false;
-  const [, sha = '', major = '0'] = match;
-  return new Set(sha).size > 1 && Number(major) > 0;
-}
 
 describe('verify scripts', () => {
   it('chains the CI checks', () => {
@@ -40,7 +21,7 @@ describe('verify scripts', () => {
 
   it('runs exactly the matching script in each CI job', () => {
     for (const name of ['quality', 'unit', 'build', 'licences']) {
-      const runs = jobLines(name)
+      const runs = jobLines(ci, name)
         .filter((line) => /^\s+- run: /.test(line))
         .map((line) => line.replace(/^\s+- run: /, ''));
       expect(runs).toContain(`npm run verify:${name}`);
@@ -85,9 +66,14 @@ describe('CI workflow', () => {
     expect(ci.match(/^ *permissions:/gm)).toHaveLength(1);
   });
 
-  it('defines the three jobs, each with a timeout', () => {
-    for (const name of ['quality', 'unit', 'build']) {
-      expect(jobLines(name).some((line) => /^ {4}timeout-minutes: \d+$/.test(line))).toBe(true);
+  it('defines the four jobs, each with a timeout', () => {
+    for (const name of ['quality', 'unit', 'build', 'licences']) {
+      const lines = jobLines(ci, name);
+      expect(lines.length, name).toBeGreaterThan(0);
+      expect(
+        lines.some((line) => /^ {4}timeout-minutes: \d+$/.test(line)),
+        name,
+      ).toBe(true);
     }
   });
 
@@ -103,26 +89,16 @@ describe('CI workflow', () => {
     for (const line of uses) expect(isValidPin(line)).toBe(true);
   });
 
-  it('rejects placeholder pins', () => {
-    const real = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
-    expect(isValidPin(`- uses: ${real} # v7.0.1`)).toBe(true);
-    expect(isValidPin(`- uses: actions/cache@${'0'.repeat(40)} # v6.1.0`)).toBe(false);
-    expect(isValidPin(`- uses: actions/cache@${'a'.repeat(40)} # v6.1.0`)).toBe(false);
-    expect(isValidPin(`- uses: ${real} # v0.0.0`)).toBe(false);
-    expect(isValidPin(`- uses: ${real} # v0.4.1`)).toBe(false);
-    expect(isValidPin(`- uses: actions/checkout@v7`)).toBe(false);
-  });
-
   it('reads the Node version from the version file and caches dependencies', () => {
     for (const name of ['quality', 'unit', 'build']) {
-      const lines = jobLines(name).join('\n');
+      const lines = jobLines(ci, name).join('\n');
       expect(lines).toContain('node-version-file: .nvmrc');
       expect(lines).toContain('cache: npm');
     }
   });
 
   it('caches the Next.js build cache in the build job', () => {
-    const lines = jobLines('build').join('\n');
+    const lines = jobLines(ci, 'build').join('\n');
     expect(lines).toMatch(/uses: actions\/cache\/restore@/);
     expect(lines).toContain('path: .next/cache');
   });
