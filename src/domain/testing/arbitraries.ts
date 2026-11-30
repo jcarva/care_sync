@@ -10,6 +10,7 @@ import {
   SERVICE_TYPE_CODES,
 } from '../codes';
 import { MAX_INSTANT, MIN_INSTANT } from '../constants';
+import { P0 } from './fixtures';
 import type { Absence, Caregiver, Client, GeoPoint, Id, Interval, Schedule, Visit } from '../types';
 import { MINUTE_MS } from '../units';
 
@@ -26,6 +27,7 @@ const uniqueIds = (minLength: number, maxLength: number): fc.Arbitrary<Id[]> =>
     fc.oneof(
       fc.string({ minLength: 1, maxLength: 6 }),
       fc.string({ unit: 'binary', minLength: 1, maxLength: 6 }),
+      fc.constantFrom('__proto__', 'constructor', 'toString', 'valueOf'),
     ),
     { minLength, maxLength },
   );
@@ -200,4 +202,44 @@ export function reordered(schedule: Schedule): fc.Arbitrary<Schedule> {
     visits: shuffledCopy(schedule.visits),
     absences: shuffledCopy(schedule.absences),
   });
+}
+
+/** Maps any number to a fixed offset in [0, 0.2) degrees (deterministic). */
+const spread = (x: number): number => ((Math.abs(x) * 7919) % 1) * 0.2;
+
+const nearP0 = (point: GeoPoint): GeoPoint => ({
+  lat: P0.lat + spread(point.lat),
+  lon: P0.lon + spread(point.lon),
+});
+
+/**
+ * Moves every caregiver home and client location into a box of about 0.2 degrees around
+ * `P0`, so travel times range from 0 to about an hour instead of always hitting the cap.
+ * Deterministic; the result is still a valid schedule.
+ */
+export function nearMontreal(schedule: Schedule): Schedule {
+  return {
+    ...schedule,
+    caregivers: schedule.caregivers.map((c) => ({ ...c, homeLocation: nearP0(c.homeLocation) })),
+    clients: schedule.clients.map((c) => ({ ...c, location: nearP0(c.location) })),
+  };
+}
+
+/**
+ * Makes every caregiver an `rn` who speaks every language and is available over the whole
+ * generated span, and clears every client exclusion, so most caregivers pass most filters.
+ * Absences, assignments and visits stay; the result is still a valid schedule.
+ */
+export function openToAll(schedule: Schedule): Schedule {
+  const whole: Interval = { start: instantAt(0), end: instantAt(SPAN_MIN + 480) };
+  return {
+    ...schedule,
+    caregivers: schedule.caregivers.map((c) => ({
+      ...c,
+      credential: 'rn',
+      languages: [...LANGUAGE_CODES],
+      availability: [whole],
+    })),
+    clients: schedule.clients.map((c) => ({ ...c, excludedCaregiverIds: [] })),
+  };
 }

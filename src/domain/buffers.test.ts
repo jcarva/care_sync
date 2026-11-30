@@ -5,6 +5,16 @@ import { clientLocator } from './lookup';
 import { P0, P20, P21, at, caregiverAt, scheduleOf, visitAt } from './testing/fixtures';
 import { travelMinutes } from './travel';
 import type { Caregiver, GeoPoint, Schedule } from './types';
+import fc from 'fast-check';
+import { nearMontreal, openToAll, reordered, validSchedule } from './testing/arbitraries';
+import { indexSchedule } from './lookup';
+import type {
+  GeoPoint as RefPoint,
+  Id as RefId,
+  Visit as RefVisit,
+  Interval as RefInterval,
+} from './types';
+import { MINUTE_MS } from './units';
 
 const breaksOf = (s: Schedule, cg: Caregiver = s.caregivers[0]!) =>
   brokenBuffers(assignmentList(s, cg.id), cg, clientLocator(s));
@@ -152,4 +162,58 @@ describe('brokenBuffers from home', () => {
       { fromVisitId: null, toVisitId: 'B' },
     ]);
   });
+});
+
+/** The per-visit version of the buffer check: scans every window for every visit. */
+function referenceBreaks(
+  list: readonly RefVisit[],
+  cg: Caregiver,
+  locate: (clientId: RefId) => RefPoint,
+) {
+  const breaks: { fromVisitId: RefId | null; toVisitId: RefId }[] = [];
+  const used = new Set<RefInterval>();
+  for (const [i, visit] of list.entries()) {
+    const previous = list[i - 1];
+    if (previous !== undefined && previous.end <= visit.start) {
+      const travel = travelMinutes(locate(previous.clientId), locate(visit.clientId));
+      if (visit.start - previous.end < travel * MINUTE_MS) {
+        breaks.push({ fromVisitId: previous.id, toVisitId: visit.id });
+      }
+    }
+    const window = cg.availability.find((w) => w.start <= visit.start && visit.end <= w.end);
+    if (window !== undefined && !used.has(window)) {
+      used.add(window);
+      const travel = travelMinutes(cg.homeLocation, locate(visit.clientId));
+      if (visit.start - window.start < travel * MINUTE_MS) {
+        breaks.push({ fromVisitId: null, toVisitId: visit.id });
+      }
+    }
+  }
+  return breaks;
+}
+
+describe('brokenBuffers against the per-visit version', () => {
+  it('finds the same breaks, whatever the order of the windows', () => {
+    let withBreaks = 0;
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          validSchedule(),
+          validSchedule().map((s) => openToAll(nearMontreal(s))),
+          validSchedule().chain(reordered),
+        ),
+        (s) => {
+          const index = indexSchedule(s);
+          for (const cg of s.caregivers) {
+            const list = index.lists.get(cg.id) ?? [];
+            const expected = referenceBreaks(list, cg, index.locate);
+            if (expected.length > 0) withBreaks++;
+            expect(brokenBuffers(list, cg, index.locate)).toEqual(expected);
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+    expect(withBreaks).toBeGreaterThan(0);
+  }, 30_000);
 });

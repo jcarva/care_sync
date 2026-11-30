@@ -1,12 +1,14 @@
 import fc from 'fast-check';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { assignmentList } from './assignments';
+import { assignmentList, previousLeg } from './assignments';
 import { weeklyMinutes } from './hours';
 import { reordered, validSchedule } from './testing/arbitraries';
 import { P0, P15, P20, P21, at, caregiverAt, scheduleOf, visitAt } from './testing/fixtures';
-import { intervalMinutes, localDay, minutesPerWeek, weekOf } from './time';
+import { intervalMinutes, localDay, minutesPerWeek, weekInterval, weekOf } from './time';
 import { travelMinutes } from './travel';
-import type { Id, LocalDate, Schedule } from './types';
+import type { Caregiver, Id, LocalDate, Schedule, Visit } from './types';
+import { MINUTE_MS } from './units';
+import { nearMontreal, openToAll } from './testing/arbitraries';
 
 const WEEK = '2027-06-13'; // Sunday; Tuesday 2027-06-15 is inside it
 const NEXT_WEEK = '2027-06-20';
@@ -149,5 +151,100 @@ describe('properties over generated schedules', () => {
         },
       ),
     );
+  }, 30_000);
+});
+
+/** The version that rebuilds the list and the client map on every call. */
+function referenceWeeklyMinutes(schedule: Schedule, caregiverId: Id, week: LocalDate): number {
+  const bounds = weekInterval(weekOf(week));
+  const list = assignmentList(schedule, caregiverId);
+  const clients = new Map(schedule.clients.map((c) => [c.id, c.location]));
+  let ms = 0;
+  for (const v of list) {
+    ms += Math.max(0, Math.min(v.end, bounds.end) - Math.max(v.start, bounds.start));
+  }
+  let minutes = ms / MINUTE_MS;
+  for (const [i, a] of list.entries()) {
+    const b = list[i + 1];
+    if (b === undefined || a.start < bounds.start || a.start >= bounds.end) continue;
+    if (localDay(a.start) === localDay(b.start)) {
+      minutes += travelMinutes(clients.get(a.clientId)!, clients.get(b.clientId)!);
+    }
+  }
+  return minutes;
+}
+
+describe('weeklyMinutes against the rebuilding version', () => {
+  it('gives the same minutes for every caregiver and visit week', () => {
+    let nonZero = 0;
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          validSchedule(),
+          validSchedule().map((s) => openToAll(nearMontreal(s))),
+        ),
+        (s) => {
+          for (const cg of s.caregivers) {
+            for (const v of s.visits) {
+              const day = localDay(v.start);
+              const expected = referenceWeeklyMinutes(s, cg.id, day);
+              if (expected > 0) nonZero++;
+              expect(weeklyMinutes(s, cg.id, day)).toBe(expected);
+            }
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+    expect(nonZero).toBeGreaterThan(0);
+  }, 30_000);
+});
+
+/** The version that sorts every visit of the schedule and scans the clients each call. */
+function referencePreviousLeg(schedule: Schedule, visit: Visit, cg: Caregiver) {
+  const list = [...assignmentList(schedule, cg.id).filter((v) => v.id !== visit.id), visit];
+  list.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const previous = list[list.indexOf(visit) - 1];
+  const window = cg.availability.find((w) => w.start <= visit.start && visit.end <= w.end);
+  const target = schedule.clients.find((c) => c.id === visit.clientId)!;
+  if (previous !== undefined && window !== undefined) {
+    if (window.start <= previous.start && previous.end <= window.end) {
+      const origin = schedule.clients.find((c) => c.id === previous.clientId)!;
+      return {
+        previousVisitId: previous.id,
+        from: origin.location,
+        minutes: travelMinutes(origin.location, target.location),
+      };
+    }
+  }
+  return {
+    previousVisitId: null,
+    from: cg.homeLocation,
+    minutes: travelMinutes(cg.homeLocation, target.location),
+  };
+}
+
+describe('previousLeg against the sorting version', () => {
+  it('gives the same leg for every visit and caregiver, assigned or not', () => {
+    let fromVisit = 0;
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          validSchedule(),
+          validSchedule().map((s) => openToAll(nearMontreal(s))),
+        ),
+        (s) => {
+          for (const v of s.visits) {
+            for (const cg of s.caregivers) {
+              const expected = referencePreviousLeg(s, v, cg);
+              if (expected.previousVisitId !== null) fromVisit++;
+              expect(previousLeg(s, v, cg)).toEqual(expected);
+            }
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+    expect(fromVisit).toBeGreaterThan(0);
   }, 30_000);
 });

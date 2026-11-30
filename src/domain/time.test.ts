@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_INSTANT, MIN_INSTANT } from './constants';
 import { supportedInstant, validSchedule } from './testing/arbitraries';
 import { intervalMinutes, localDay, minutesPerWeek, weekInterval, weekOf } from './time';
+import { MINUTE_MS } from './units';
 import { addDays } from './zone';
 
 describe('intervalMinutes', () => {
@@ -85,7 +86,7 @@ describe('minutesPerWeek', () => {
 
   it('leaves out the week that starts exactly at the end', () => {
     const sunday = weekInterval('2027-06-20').start;
-    expect(minutesPerWeek({ start: sunday - 60_000, end: sunday })).toEqual([
+    expect(minutesPerWeek({ start: sunday - MINUTE_MS, end: sunday })).toEqual([
       { week: '2027-06-13', minutes: 1 },
     ]);
   });
@@ -96,7 +97,10 @@ describe('minutesPerWeek', () => {
   });
 
   it('ends correctly at the top of the supported range', () => {
-    const result = minutesPerWeek({ start: MAX_INSTANT - 3 * 24 * 60 * 60_000, end: MAX_INSTANT });
+    const result = minutesPerWeek({
+      start: MAX_INSTANT - 3 * 24 * 60 * MINUTE_MS,
+      end: MAX_INSTANT,
+    });
     expect(result.reduce((sum, entry) => sum + entry.minutes, 0)).toBe(3 * 24 * 60);
   });
 
@@ -109,17 +113,17 @@ describe('minutesPerWeek', () => {
 
   it('rejects an interval that is reversed, not a number or outside the supported range', () => {
     const t = Date.UTC(2027, 5, 15, 13);
-    expect(() => minutesPerWeek({ start: t, end: t - 60_000 })).toThrow(RangeError);
+    expect(() => minutesPerWeek({ start: t, end: t - MINUTE_MS })).toThrow(RangeError);
     expect(() => minutesPerWeek({ start: t, end: Number.NaN })).toThrow(RangeError);
     expect(() => minutesPerWeek({ start: Number.NaN, end: t })).toThrow(RangeError);
-    expect(() => minutesPerWeek({ start: MIN_INSTANT - 60_000, end: t })).toThrow(RangeError);
-    expect(() => minutesPerWeek({ start: t, end: MAX_INSTANT + 60_000 })).toThrow(RangeError);
+    expect(() => minutesPerWeek({ start: MIN_INSTANT - MINUTE_MS, end: t })).toThrow(RangeError);
+    expect(() => minutesPerWeek({ start: t, end: MAX_INSTANT + MINUTE_MS })).toThrow(RangeError);
   });
 
   it('accepts an interval spanning the whole supported range', () => {
     const result = minutesPerWeek({ start: MIN_INSTANT, end: MAX_INSTANT });
     expect(result.reduce((sum, e) => sum + e.minutes, 0)).toBe(
-      (MAX_INSTANT - MIN_INSTANT) / 60_000,
+      (MAX_INSTANT - MIN_INSTANT) / MINUTE_MS,
     );
   });
 
@@ -143,10 +147,10 @@ describe('minutesPerWeek', () => {
   it('adds up over arbitrary intervals across the supported range', () => {
     fc.assert(
       fc.property(supportedInstant(), fc.integer({ min: 1, max: 20_000 }), (start, length) => {
-        const end = Math.min(start + length * 60_000, MAX_INSTANT);
+        const end = Math.min(start + length * MINUTE_MS, MAX_INSTANT);
         fc.pre(end > start);
         const total = minutesPerWeek({ start, end }).reduce((sum, e) => sum + e.minutes, 0);
-        expect(total).toBe((end - start) / 60_000);
+        expect(total).toBe((end - start) / MINUTE_MS);
       }),
     );
   });
