@@ -22,7 +22,8 @@
     "test:tz": "DOMAIN_TZ_RUN=1 TZ=UTC npm run test:domain && DOMAIN_TZ_RUN=1 TZ=Europe/Paris npm run test:domain && DOMAIN_TZ_RUN=1 TZ=America/Toronto npm run test:domain",
     "verify:unit": "npm run test:coverage && npm run test:tz",
     "verify:build": "npm run build && npm run check:export",
-    "verify": "npm run verify:quality && npm run verify:unit && npm run verify:build",
+    "verify:licences": "node scripts/check-licences.mjs",
+    "verify": "npm run verify:quality && npm run verify:unit && npm run verify:build && npm run verify:licences",
     "prepare": "node scripts/prepare-hooks.mjs"
   },
   "dependencies": {
@@ -50,5 +51,10 @@
     "typescript": "6.0.3",
     "vite": "8.3.8",
     "vitest": "5.1.0"
+  },
+  "overrides": {
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.8"
+    }
   }
 }
