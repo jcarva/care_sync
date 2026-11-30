@@ -8,13 +8,13 @@
 
 ## Scripts
 
-| Script                   | What it does                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------ |
-| `npm run verify`         | Everything CI runs: `verify:quality`, `verify:unit`, `verify:build`            |
-| `npm run verify:quality` | Prettier check, ESLint (with jsx-a11y), type check                             |
-| `npm run verify:unit`    | Unit tests with coverage thresholds, then the domain tests in three time zones |
-| `npm run verify:build`   | Static export, then a check that the pages load under `/care_sync/`            |
-| `npm run format`         | Rewrite files with Prettier                                                    |
+| Script                   | What it does                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| `npm run verify`         | Everything CI runs: `verify:quality`, `verify:unit`, `verify:build`, `verify:licences` |
+| `npm run verify:quality` | Prettier check, ESLint (with jsx-a11y), type check                                     |
+| `npm run verify:unit`    | Unit tests with coverage thresholds, then the domain tests in three time zones         |
+| `npm run verify:build`   | Static export, then a check that the pages load under `/care_sync/`                    |
+| `npm run format`         | Rewrite files with Prettier                                                            |
 
 Each CI job runs exactly one `verify:<job>` script, so a green `npm run verify` locally means green jobs in CI.
 
@@ -48,6 +48,14 @@ All budgets live in `budgets.json`. Coverage thresholds are read from it by `vit
 | `plannerResponseTime` | Time for one scheduling proposal on the seeded 6:00 scenario. Budget 500 ms with a 40 % margin, so the median of 15 timed runs (after 3 warm-up runs) must be at most 300 ms and no single run above 500 ms, on the `ubuntu-24.04` runner | Once the planner timing test is added to the `unit` job        |
 
 To change a budget, edit `budgets.json` in a pull request and put the measured reason in the description. Never loosen a budget only to make a failing change pass. If the CI runner image changes, re-measure the planner timings.
+
+## Dependencies and licences
+
+- **Licence policy.** `npm run verify:licences` (the `licences` CI job) reads `package-lock.json` and fails when a package's licence is not allowed. `licence-policy.json` lists the allowed licences (MIT, Apache-2.0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, BlueOak-1.0.0, CC0-1.0, Python-2.0), the licences allowed only for development packages (MPL-2.0), and named exceptions. An exception names exact packages and gives a reason, and it fails once its package is gone or its licence changes. To change the policy, edit `licence-policy.json` in a pull request and explain why.
+- **Notices.** `THIRD_PARTY_NOTICES.md` credits third-party material. Add an entry for any font, icon, image or data that needs credit, and for any new package in `dependencies`.
+- **Dependabot** checks npm and GitHub Actions weekly, groups minor and patch updates, and waits 14 days after a release before proposing it (security updates are not delayed). Major updates come as separate pull requests.
+- **Pinned minimatch.** `package.json` overrides `minimatch` to 11.0.8 under `@typescript-eslint/typescript-estree` because of advisory GHSA-g3hv-75wg-m249 (denial of service in minimatch 7.0.0 to 11.0.0). Remove the override once `typescript-eslint` 8.73.0 or later is installed.
+- **CodeQL** scans JavaScript and TypeScript on pull requests, on pushes to `main` and weekly. Keep code scanning "default setup" off, because this workflow uploads the results.
 
 ## Commits and pull requests
 

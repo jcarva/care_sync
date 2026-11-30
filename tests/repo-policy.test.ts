@@ -32,14 +32,14 @@ function isValidPin(line: string): boolean {
 }
 
 describe('verify scripts', () => {
-  it('chains the three CI checks', () => {
+  it('chains the CI checks', () => {
     expect(pkg.scripts.verify).toBe(
-      'npm run verify:quality && npm run verify:unit && npm run verify:build',
+      'npm run verify:quality && npm run verify:unit && npm run verify:build && npm run verify:licences',
     );
   });
 
   it('runs exactly the matching script in each CI job', () => {
-    for (const name of ['quality', 'unit', 'build']) {
+    for (const name of ['quality', 'unit', 'build', 'licences']) {
       const runs = jobLines(name)
         .filter((line) => /^\s+- run: /.test(line))
         .map((line) => line.replace(/^\s+- run: /, ''));
