@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,6 +119,17 @@ describe('check-export command line', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
       'out/leak.txt is a symbolic link; the Pages upload would publish its target',
+    );
+  });
+
+  it('fails when out itself is a symbolic link', () => {
+    const { dir, out } = fixture();
+    renameSync(out, join(dir, 'real-out'));
+    symlinkSync(join(dir, 'real-out'), out);
+    const result = run(dir);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'out is a symbolic link; the Pages upload would publish its target',
     );
   });
 });
