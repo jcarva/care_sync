@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -19,23 +19,52 @@ function notFound(res) {
   res.end('Not found');
 }
 
-/** Serves `root` only under `basePath`, like a project site on GitHub Pages. */
+/**
+ * Resolves `relative` under the absolute directory `base`. Returns null when it holds a `..`
+ * segment or when the result would leave `base`. Each check is needed on its own: the first
+ * rejects `a/../b.txt`, which stays inside; the second rejects an absolute `relative`.
+ */
+export function resolveInside(base, relative) {
+  if (relative.split(/[\\/]/).includes('..')) return null;
+  const file = resolve(base, relative);
+  if (file !== base && !file.startsWith(base + sep)) return null;
+  return file;
+}
+
+async function readPage(file) {
+  return { file, body: await readFile(file) };
+}
+
+function send(res, status, { file, body }) {
+  res.writeHead(status, {
+    'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+  });
+  res.end(body);
+}
+
+/**
+ * Serves `root` only under `basePath`, like a project site on GitHub Pages. It follows symbolic
+ * links inside `root` and is meant to listen on localhost only; the export check rejects links.
+ */
 export function createStaticServer({ root, basePath }) {
   const base = resolve(root);
   return createServer(async (req, res) => {
     try {
       const { pathname } = new URL(req.url ?? '/', 'http://localhost');
       if (pathname !== basePath && !pathname.startsWith(`${basePath}/`)) return notFound(res);
-      const relative = decodeURIComponent(pathname.slice(basePath.length));
-      if (relative.split('/').includes('..')) return notFound(res);
-      let file = resolve(join(base, normalize(relative)));
-      if (file !== base && !file.startsWith(base + sep)) return notFound(res);
-      if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
-      const body = await readFile(file);
-      res.writeHead(200, {
-        'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-      });
-      res.end(body);
+      const relative = decodeURIComponent(pathname.slice(basePath.length)).replace(/^\/+/, '');
+      const resolved = resolveInside(base, relative);
+      if (resolved === null) return notFound(res);
+      let file = resolved;
+      try {
+        if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
+        return send(res, 200, await readPage(file));
+      } catch {
+        // A missing path under the base path gets the site's 404 page, as on GitHub Pages.
+        const page = await readPage(join(base, '404.html')).catch(() => null);
+        if (page === null) return notFound(res);
+        return send(res, 404, page);
+      }
     } catch {
       notFound(res);
     }

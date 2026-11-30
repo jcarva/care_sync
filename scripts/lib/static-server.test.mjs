@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createStaticServer } from './static-server.mjs';
+import fc from 'fast-check';
+import { createStaticServer, resolveInside } from './static-server.mjs';
 
 let dir;
 let server;
@@ -16,6 +17,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'a.js'), 'export {};');
   writeFileSync(join(dir, 'blob.bin'), 'x');
   writeFileSync(join(parent, 'secret.txt'), 'secret');
+  writeFileSync(join(dir, '404.html'), '<h1>Custom not found</h1>');
   server = createStaticServer({ root: dir, basePath: '/care_sync' });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   origin = `http://127.0.0.1:${server.address().port}`;
@@ -46,8 +48,17 @@ describe('createStaticServer', () => {
     expect((await fetch(`${origin}/a.js`)).status).toBe(404);
   });
 
-  it('answers 404 for a missing file', async () => {
-    expect((await fetch(`${origin}/care_sync/nope.js`)).status).toBe(404);
+  it('answers a missing path under the base path with the 404 page', async () => {
+    const res = await fetch(`${origin}/care_sync/nope.js`);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(await res.text()).toContain('Custom not found');
+  });
+
+  it('answers a path outside the base path with the plain 404', async () => {
+    const res = await fetch(`${origin}/x`);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe('Not found');
   });
 
   it('refuses path traversal', async () => {
@@ -58,5 +69,40 @@ describe('createStaticServer', () => {
     for (const path of ['/care_sync/..%2fsecret.txt', '/care_sync/%2e%2e%2fsecret.txt']) {
       expect((await fetch(origin + path)).status).toBe(404);
     }
+  });
+});
+
+describe('resolveInside', () => {
+  const base = '/srv/out';
+
+  it('rejects a `..` segment even when the result stays inside (first guard only)', () => {
+    expect(resolveInside(base, 'a/../b.txt')).toBeNull();
+  });
+
+  it('rejects an absolute path and a sibling directory (second guard only)', () => {
+    expect(resolveInside(base, '/etc/passwd')).toBeNull();
+    expect(resolveInside(base, '/srv/out-other/x')).toBeNull();
+  });
+
+  it('rejects a backslash traversal (first guard only)', () => {
+    expect(resolveInside(base, '..\\secret.txt')).toBeNull();
+  });
+
+  it('rejects a plain traversal (defence in depth: both guards)', () => {
+    expect(resolveInside(base, '../secret.txt')).toBeNull();
+  });
+
+  it('resolves ordinary paths', () => {
+    expect(resolveInside(base, '')).toBe(base);
+    expect(resolveInside(base, 'a/b.js')).toBe('/srv/out/a/b.js');
+  });
+
+  it('never returns a path outside the base', () => {
+    fc.assert(
+      fc.property(fc.string(), (relative) => {
+        const result = resolveInside(base, relative);
+        expect(result === null || result === base || result.startsWith(base + sep)).toBe(true);
+      }),
+    );
   });
 });

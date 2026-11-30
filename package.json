@@ -23,7 +23,10 @@
     "verify:unit": "npm run test:coverage && npm run test:tz",
     "verify:build": "npm run build && npm run check:export",
     "verify:licences": "node scripts/check-licences.mjs",
-    "verify": "npm run verify:quality && npm run verify:unit && npm run verify:build && npm run verify:licences",
+    "verify:e2e": "playwright test",
+    "e2e:browsers": "playwright install --with-deps chromium firefox webkit",
+    "serve:export": "node scripts/serve-export.mjs",
+    "verify": "npm run verify:quality && npm run verify:unit && npm run verify:build && npm run verify:e2e && npm run verify:licences",
     "prepare": "node scripts/prepare-hooks.mjs"
   },
   "dependencies": {
@@ -32,6 +35,8 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.65.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/node": "26.6.6",

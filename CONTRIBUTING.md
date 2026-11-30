@@ -8,15 +8,26 @@
 
 ## Scripts
 
-| Script                   | What it does                                                                           |
-| ------------------------ | -------------------------------------------------------------------------------------- |
-| `npm run verify`         | Everything CI runs: `verify:quality`, `verify:unit`, `verify:build`, `verify:licences` |
-| `npm run verify:quality` | Prettier check, ESLint (with jsx-a11y), type check                                     |
-| `npm run verify:unit`    | Unit tests with coverage thresholds, then the domain tests in three time zones         |
-| `npm run verify:build`   | Static export, then a check that the pages load under `/care_sync/`                    |
-| `npm run format`         | Rewrite files with Prettier                                                            |
+| Script                   | What it does                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `npm run verify`         | Everything CI runs: `verify:quality`, `verify:unit`, `verify:build`, `verify:e2e`, `verify:licences` |
+| `npm run verify:quality` | Prettier check, ESLint (with jsx-a11y), type check                                                   |
+| `npm run verify:unit`    | Unit tests with coverage thresholds, then the domain tests in three time zones                       |
+| `npm run verify:build`   | Static export, then a check that the pages load under `/care_sync/`                                  |
+| `npm run verify:e2e`     | Playwright tests (Chromium, Firefox, WebKit) against the built `out/`, with axe checks               |
+| `npm run e2e:browsers`   | Installs the Playwright browsers and system packages (may ask for `sudo`)                            |
+| `npm run serve:export`   | Serves `out/` at <http://127.0.0.1:4173/care_sync/> for a manual look                                |
+| `npm run format`         | Rewrite files with Prettier                                                                          |
 
 Each CI job runs exactly one `verify:<job>` script, so a green `npm run verify` locally means green jobs in CI.
+
+## End-to-end tests
+
+- Run `npm run e2e:browsers` once per Playwright version. The browsers are shared by all checkouts in `~/.cache/ms-playwright`.
+- `npm run verify:e2e` tests the built site, so run `npm run verify:build` first. `npm run verify` does both in order.
+- Add each new page to `e2e/support/pages.ts`. A test fails when the export holds an HTML page that is not listed.
+- Open pages with `visit()` from `e2e/support/visit.ts`, never `page.goto`. It pins `?date=` to a fixed day, and the config pins the browser time zone.
+- axe runs on every listed page with its default rules and none disabled. Fix the page rather than silencing a rule.
 
 ## Git hooks
 

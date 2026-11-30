@@ -196,6 +196,64 @@ describe('CI build job cache steps', () => {
   });
 });
 
+describe('CI e2e job', () => {
+  const ci = readWorkflow('ci.yml');
+  const lines = jobLines(ci, 'e2e');
+  const blocks = steps(lines);
+  const indexOf = (needle: string): number => blocks.findIndex((block) => block.includes(needle));
+  const runs = blocks
+    .filter((block) => block.startsWith('      - run: '))
+    .map((block) => block.replace('      - run: ', ''));
+
+  it('runs after build with a timeout', () => {
+    expect(lines).toContain('    needs: build');
+    expect(lines.some((line) => /^ {4}timeout-minutes: \d+$/.test(line))).toBe(true);
+  });
+
+  it('tests the site artifact of the same run instead of building', () => {
+    const download = blocks.find((block) => block.includes('uses: actions/download-artifact@'));
+    expect(download).toContain('name: site');
+    expect(download).toContain('path: out/');
+    expect(download).not.toContain('run-id');
+    const upload = steps(jobLines(ci, 'build')).find((block) =>
+      block.includes('uses: actions/upload-artifact@'),
+    );
+    expect(upload).toContain('name: site');
+    expect(upload).toContain('path: out/');
+    expect(lines.join('\n')).not.toMatch(/npm run build|verify:build/);
+  });
+
+  it('downloads, restores the browser cache, installs browsers, then runs the suite', () => {
+    const order = [
+      'actions/download-artifact@',
+      'actions/cache/restore@',
+      'npm run e2e:browsers',
+      'npm run verify:e2e',
+    ].map(indexOf);
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('saves the browser cache once, under the restore key', () => {
+    const saves = blocks.filter((block) => block.includes('uses: actions/cache/save@'));
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toContain('key: ${{ steps.browsers.outputs.cache-primary-key }}');
+    expect(saves[0]).toContain('path: ~/.cache/ms-playwright');
+    expect(indexOf('actions/cache/save@')).toBeGreaterThan(indexOf('npm run e2e:browsers'));
+  });
+
+  it('uploads the failure report under a name that is unique per attempt', () => {
+    const upload = blocks.find((block) => block.includes('uses: actions/upload-artifact@'));
+    expect(upload).toContain('name: playwright-report-${{ github.run_attempt }}');
+  });
+
+  it('runs no test command other than verify:e2e', () => {
+    expect(runs.filter((run) => /^npm (run )?(test|verify)/.test(run))).toEqual([
+      'npm run verify:e2e',
+    ]);
+  });
+});
+
 describe('deploy workflow', () => {
   const text = readWorkflow('deploy.yml');
   const job = (name: string): string => jobLines(text, name).join('\n');
