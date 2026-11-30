@@ -21,7 +21,9 @@ function jobLines(name: string): string[] {
 
 /** A pin is a 40-hex SHA that is not one repeated character, with a non-zero-major version. */
 function isValidPin(line: string): boolean {
-  const match = /^- uses: [\w.-]+\/[\w.-]+@([0-9a-f]{40}) # v(\d+)\.\d+\.\d+$/.exec(line.trim());
+  const match = /^- uses: [\w.-]+\/[\w.-]+(?:\/[\w.-]+)*@([0-9a-f]{40}) # v(\d+)\.\d+\.\d+$/.exec(
+    line.trim(),
+  );
   if (!match) return false;
   const [, sha = '', major = '0'] = match;
   return new Set(sha).size > 1 && Number(major) > 0;
@@ -107,7 +109,7 @@ describe('CI workflow', () => {
 
   it('caches the Next.js build cache in the build job', () => {
     const lines = jobLines('build').join('\n');
-    expect(lines).toMatch(/uses: actions\/cache@/);
+    expect(lines).toMatch(/uses: actions\/cache\/restore@/);
     expect(lines).toContain('path: .next/cache');
   });
 
