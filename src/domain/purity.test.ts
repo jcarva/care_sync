@@ -2,7 +2,9 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as domain from './index';
 import { validSchedule } from './testing/arbitraries';
+import { MIN_INSTANT } from './constants';
 import type { Schedule } from './types';
+import { MINUTE_MS } from './units';
 
 /**
  * Calls every public function of the domain entry with values taken from the schedule.
@@ -12,8 +14,8 @@ function callEveryFunction(s: Schedule, pick: number): string[] {
   const c = s.caregivers[pick % s.caregivers.length]!;
   const client = s.clients[pick % s.clients.length]!;
   const v = s.visits[pick % Math.max(1, s.visits.length)] ?? {
-    start: 946_684_800_000,
-    end: 946_684_860_000,
+    start: MIN_INSTANT,
+    end: MIN_INSTANT + MINUTE_MS,
   };
   const day = domain.localDay(v.start);
   const week = domain.weekOf(day);
@@ -52,6 +54,14 @@ function callEveryFunction(s: Schedule, pick: number): string[] {
   call('atRisk', () => domain.atRisk(s));
   call('weeklyMinutes', () => domain.weeklyMinutes(s, c.id, day));
   call('uncovered', () => domain.uncovered(s, v.start));
+  call('checkEligibility', () => {
+    const visit = s.visits[pick % Math.max(1, s.visits.length)];
+    if (visit !== undefined) domain.checkEligibility(s, visit.id, c.id);
+  });
+  call('rankCandidates', () => {
+    const visit = s.visits[pick % Math.max(1, s.visits.length)];
+    if (visit !== undefined) domain.rankCandidates(s, visit.id);
+  });
   return called;
 }
 

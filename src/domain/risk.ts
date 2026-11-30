@@ -2,8 +2,8 @@ import { RISK_REASONS } from './codes';
 import type { RiskReason } from './codes';
 import { brokenBuffers } from './buffers';
 import { compareIds } from './ids';
-import { assignmentsByCaregiver, clientLocator, comparePriority } from './lookup';
-import type { Absence, AtRiskVisit, Id, Instant, Schedule } from './types';
+import { comparePriority, indexSchedule } from './lookup';
+import type { Absence, AtRiskVisit, Id, Instant, Interval, Schedule } from './types';
 
 /**
  * The assigned visits at risk, each with its reasons in the order `absence`, `overlap`,
@@ -16,19 +16,11 @@ import type { Absence, AtRiskVisit, Id, Instant, Schedule } from './types';
  * The schedule must be valid; a visit assigned to an unknown caregiver or client throws.
  */
 export function atRisk(schedule: Schedule): AtRiskVisit[] {
-  const lists = assignmentsByCaregiver(schedule);
-  const locate = clientLocator(schedule);
-  const caregivers = new Map(schedule.caregivers.map((c) => [c.id, c]));
-  const absences = new Map<Id, Absence[]>();
-  for (const absence of schedule.absences) {
-    const group = absences.get(absence.caregiverId);
-    if (group === undefined) absences.set(absence.caregiverId, [absence]);
-    else group.push(absence);
-  }
+  const index = indexSchedule(schedule);
 
   const result: AtRiskVisit[] = [];
-  for (const [caregiverId, list] of lists) {
-    const caregiver = caregivers.get(caregiverId);
+  for (const [caregiverId, list] of index.lists) {
+    const caregiver = index.caregivers.get(caregiverId);
     if (caregiver === undefined) throw new Error(`Unknown caregiver ${caregiverId}`);
     const reasons = new Map<Id, Set<RiskReason>>();
     const mark = (id: Id, reason: RiskReason): void => {
@@ -37,17 +29,24 @@ export function atRisk(schedule: Schedule): AtRiskVisit[] {
       else set.add(reason);
     };
 
-    const own = absences.get(caregiverId) ?? [];
-    for (const visit of list) {
-      if (own.some((a) => a.start < visit.end && visit.start < a.end)) mark(visit.id, 'absence');
-    }
+    // Absences, merged into separated intervals; visits come in start order, so one
+    // pointer finds the first interval that ends after the visit starts.
+    const merged = mergeAbsences(index.absences.get(caregiverId) ?? []);
+    let pointer = 0;
+    // Overlap: a visit overlaps an earlier one when it starts before the largest earlier
+    // end, and a later one when the next visit starts before it ends.
+    let maxEnd = -Infinity;
     for (const [i, visit] of list.entries()) {
-      for (let j = i + 1; j < list.length && list[j]!.start < visit.end; j++) {
+      while (pointer < merged.length && merged[pointer]!.end <= visit.start) pointer++;
+      const next = merged[pointer];
+      if (next !== undefined && next.start < visit.end) mark(visit.id, 'absence');
+      const following = list[i + 1];
+      if (visit.start < maxEnd || (following !== undefined && following.start < visit.end)) {
         mark(visit.id, 'overlap');
-        mark(list[j]!.id, 'overlap');
       }
+      maxEnd = Math.max(maxEnd, visit.end);
     }
-    for (const b of brokenBuffers(list, caregiver, locate)) {
+    for (const b of brokenBuffers(list, caregiver, index.locate)) {
       if (b.fromVisitId !== null) mark(b.fromVisitId, 'travel_buffer');
       mark(b.toVisitId, 'travel_buffer');
     }
@@ -57,6 +56,17 @@ export function atRisk(schedule: Schedule): AtRiskVisit[] {
     }
   }
   return result.sort((a, b) => compareIds(a.visitId, b.visitId));
+}
+
+/** Absences sorted by start, merged where they overlap or touch. */
+function mergeAbsences(sorted: readonly Absence[]): Interval[] {
+  const merged: { start: Instant; end: Instant }[] = [];
+  for (const a of sorted) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && a.start <= last.end) last.end = Math.max(last.end, a.end);
+    else merged.push({ start: a.start, end: a.end });
+  }
+  return merged;
 }
 
 /**

@@ -1,6 +1,6 @@
-import { byStartThenId } from './lookup';
+import { legInto } from './legs';
+import { byStartThenId, indexSchedule } from './lookup';
 import { localDay } from './time';
-import { travelMinutes } from './travel';
 import type { Caregiver, DaySequence, Id, LocalDate, PreviousLeg, Schedule, Visit } from './types';
 
 /** The visits assigned to a caregiver, ordered by start and then id. Unknown caregiver: empty. */
@@ -27,28 +27,6 @@ export function daySequences(schedule: Schedule, caregiverId: Id): DaySequence[]
  * otherwise it starts at home. The schedule must be valid.
  */
 export function previousLeg(schedule: Schedule, visit: Visit, caregiver: Caregiver): PreviousLeg {
-  const list = [...assignmentList(schedule, caregiver.id).filter((v) => v.id !== visit.id), visit];
-  list.sort(byStartThenId);
-  const previous = list[list.indexOf(visit) - 1];
-  const window = caregiver.availability.find((w) => w.start <= visit.start && visit.end <= w.end);
-
-  const target = schedule.clients.find((c) => c.id === visit.clientId);
-  if (target === undefined) throw new Error(`Unknown client ${visit.clientId}`);
-
-  if (previous !== undefined && window !== undefined) {
-    if (window.start <= previous.start && previous.end <= window.end) {
-      const origin = schedule.clients.find((c) => c.id === previous.clientId);
-      if (origin === undefined) throw new Error(`Unknown client ${previous.clientId}`);
-      return {
-        previousVisitId: previous.id,
-        from: origin.location,
-        minutes: travelMinutes(origin.location, target.location),
-      };
-    }
-  }
-  return {
-    previousVisitId: null,
-    from: caregiver.homeLocation,
-    minutes: travelMinutes(caregiver.homeLocation, target.location),
-  };
+  const index = indexSchedule(schedule);
+  return legInto(index.lists.get(caregiver.id) ?? [], visit, caregiver, index.locate);
 }

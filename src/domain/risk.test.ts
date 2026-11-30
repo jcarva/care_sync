@@ -5,7 +5,14 @@ import type { RiskReason } from './codes';
 import { MIN_INSTANT } from './constants';
 import { atRisk, uncovered } from './risk';
 import { P0, P20, P21, absenceOf, at, caregiverAt, scheduleOf, visitAt } from './testing/fixtures';
-import { reordered, supportedInstant, validSchedule } from './testing/arbitraries';
+import { compareIds } from './ids';
+import {
+  nearMontreal,
+  openToAll,
+  reordered,
+  supportedInstant,
+  validSchedule,
+} from './testing/arbitraries';
 import { travelMinutes } from './travel';
 import type { AtRiskVisit, Id, Instant, Schedule, Visit } from './types';
 import { MINUTE_MS } from './units';
@@ -227,6 +234,83 @@ describe('uncovered', () => {
   });
 });
 
+describe('atRisk: overlap in one pass', () => {
+  const overlapIds = (visits: Visit[]): Id[] =>
+    atRisk(scheduleOf([caregiverAt(P0)], visits, { A: P0 }))
+      .filter((e) => e.reasons.includes('overlap'))
+      .map((e) => e.visitId);
+
+  it('marks a long visit and the four short ones it contains', () => {
+    expect(
+      overlapIds([
+        visitAt('long', 'A', at(9), at(14)),
+        visitAt('s1', 'A', at(9, 30), at(10)),
+        visitAt('s2', 'A', at(10, 30), at(11)),
+        visitAt('s3', 'A', at(11, 30), at(12)),
+        visitAt('s4', 'A', at(12, 30), at(13)),
+      ]),
+    ).toEqual(['long', 's1', 's2', 's3', 's4']);
+  });
+
+  it('marks a visit that only overlaps an earlier, longer visit than its neighbour', () => {
+    expect(
+      overlapIds([
+        visitAt('a', 'A', at(9), at(12)),
+        visitAt('b', 'A', at(9, 30), at(10)),
+        visitAt('c', 'A', at(11), at(11, 30)),
+      ]),
+    ).toEqual(['a', 'b', 'c']);
+  });
+
+  it('marks nothing in a chain of touching visits', () => {
+    expect(
+      overlapIds([
+        visitAt('a', 'A', at(9), at(10)),
+        visitAt('b', 'A', at(10), at(11)),
+        visitAt('c', 'A', at(11), at(12)),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('atRisk: overlapping absences', () => {
+  it('merges two overlapping absences and treats a touching visit as clear', () => {
+    const s = scheduleOf(
+      [caregiverAt(P0)],
+      [visitAt('inside', 'A', at(10, 30), at(11)), visitAt('touching', 'A', at(11), at(12))],
+      { A: P0 },
+      [absenceOf('c', at(8), at(10)), absenceOf('c', at(9), at(11))],
+    );
+    expect(reasonsOf(s)).toEqual({ inside: ['absence'] });
+  });
+});
+
+describe('atRisk and uncovered with ids that are property names of objects', () => {
+  it('handles caregivers, clients and visits named like prototype members', () => {
+    const base = scheduleOf(
+      [caregiverAt(P0, [], '__proto__'), caregiverAt(P0, [], 'constructor')],
+      [
+        visitAt('valueOf', 'toString', at(9), at(10), '__proto__'),
+        visitAt('v2', 'toString', at(9, 30), at(10, 30), '__proto__'),
+        visitAt('v3', 'toString', at(9), at(10), 'constructor'),
+        visitAt('open', 'toString', at(12), at(13), null),
+      ],
+      { A: P0 },
+      [absenceOf('constructor', at(9, 30), at(9, 45))],
+    );
+    const s: Schedule = {
+      ...base,
+      clients: base.clients.map((c) => ({ ...c, id: 'toString' })),
+    };
+    expect(reasonsOf(s)).toEqual({
+      valueOf: ['overlap'],
+      v2: ['overlap'],
+      v3: ['absence'],
+    });
+    expect(uncovered(s, MIN_INSTANT)).toEqual(['v3', 'valueOf', 'v2', 'open']);
+  });
+});
+
 describe('properties over generated schedules', () => {
   it('lists assigned visits only, by id, with ordered distinct reasons', () => {
     fc.assert(
@@ -248,37 +332,44 @@ describe('properties over generated schedules', () => {
 
   it('agrees with a pairwise check for absence and overlap', () => {
     fc.assert(
-      fc.property(validSchedule(), (s) => {
-        const assigned = s.visits.filter((v) => v.assignedCaregiverId !== null);
-        const expectedAbsence = assigned
-          .filter((v) =>
-            s.absences.some(
-              (a) => a.caregiverId === v.assignedCaregiverId && a.start < v.end && v.start < a.end,
-            ),
-          )
-          .map((v) => v.id)
-          .sort();
-        const expectedOverlap = assigned
-          .filter((v) =>
-            assigned.some(
-              (w) =>
-                w !== v &&
-                w.assignedCaregiverId === v.assignedCaregiverId &&
-                w.start < v.end &&
-                v.start < w.end,
-            ),
-          )
-          .map((v) => v.id)
-          .sort();
-        const result = atRisk(s);
-        const carrying = (reason: RiskReason) =>
-          result
-            .filter((e) => e.reasons.includes(reason))
-            .map((e) => e.visitId)
+      fc.property(
+        fc.oneof(
+          validSchedule(),
+          validSchedule().map((x) => openToAll(nearMontreal(x))),
+        ),
+        (s) => {
+          const assigned = s.visits.filter((v) => v.assignedCaregiverId !== null);
+          const expectedAbsence = assigned
+            .filter((v) =>
+              s.absences.some(
+                (a) =>
+                  a.caregiverId === v.assignedCaregiverId && a.start < v.end && v.start < a.end,
+              ),
+            )
+            .map((v) => v.id)
             .sort();
-        expect(carrying('absence')).toEqual(expectedAbsence);
-        expect(carrying('overlap')).toEqual(expectedOverlap);
-      }),
+          const expectedOverlap = assigned
+            .filter((v) =>
+              assigned.some(
+                (w) =>
+                  w !== v &&
+                  w.assignedCaregiverId === v.assignedCaregiverId &&
+                  w.start < v.end &&
+                  v.start < w.end,
+              ),
+            )
+            .map((v) => v.id)
+            .sort();
+          const result = atRisk(s);
+          const carrying = (reason: RiskReason) =>
+            result
+              .filter((e) => e.reasons.includes(reason))
+              .map((e) => e.visitId)
+              .sort();
+          expect(carrying('absence')).toEqual(expectedAbsence);
+          expect(carrying('overlap')).toEqual(expectedOverlap);
+        },
+      ),
     );
   }, 30_000);
 
@@ -344,7 +435,11 @@ describe('properties over generated schedules', () => {
             const b = byId.get(all[i]!)!;
             const key = (v: Visit) => [-rank[v.acuity], v.start];
             const [ka, kb] = [key(a), key(b)];
-            expect(ka[0]! < kb[0]! || (ka[0] === kb[0] && ka[1]! <= kb[1]!)).toBe(true);
+            const ordered =
+              ka[0]! < kb[0]! ||
+              (ka[0] === kb[0] &&
+                (ka[1]! < kb[1]! || (ka[1] === kb[1] && compareIds(a.id, b.id) < 0)));
+            expect(ordered).toBe(true);
           }
         },
       ),

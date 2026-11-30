@@ -25,6 +25,10 @@ export function brokenBuffers(
 ): BufferBreak[] {
   const breaks: BufferBreak[] = [];
   const usedWindows = new Set<Interval>();
+  // Windows are separated, so the only window that can hold a visit is the last one
+  // starting at or before it; visits come in start order, so the pointer only moves forward.
+  const windows = [...caregiver.availability].sort((a, b) => a.start - b.start);
+  let pointer = -1;
   for (const [i, visit] of list.entries()) {
     const previous = list[i - 1];
     if (previous !== undefined && previous.end <= visit.start) {
@@ -33,7 +37,9 @@ export function brokenBuffers(
         breaks.push({ fromVisitId: previous.id, toVisitId: visit.id });
       }
     }
-    const window = caregiver.availability.find((w) => w.start <= visit.start && visit.end <= w.end);
+    while (pointer + 1 < windows.length && windows[pointer + 1]!.start <= visit.start) pointer++;
+    const candidate = windows[pointer];
+    const window = candidate !== undefined && visit.end <= candidate.end ? candidate : undefined;
     if (window !== undefined && !usedWindows.has(window)) {
       usedWindows.add(window);
       const travel = travelMinutes(caregiver.homeLocation, locate(visit.clientId));
