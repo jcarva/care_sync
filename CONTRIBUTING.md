@@ -34,6 +34,12 @@ Husky runs `lint-staged` before each commit (ESLint and Prettier on staged files
 - No clock or random reads: no `Date.now()`, no `new Date()` without arguments or with a spread, no `Date()`, no `Math.random()`, including `["now"]`-style member access. Pass the current time in as an argument.
 - No `localeCompare`: compare with explicit `<` and `>` so the order does not depend on the locale.
 
+Domain conventions:
+
+- Declare every code once, as a `const` array in `src/domain/codes.ts`; the array order is the output order and the type is derived from it.
+- Compare ids only with `compareIds` (UTF-16 code units, ascending), never with `localeCompare`.
+- Other domain functions may assume input that passed `validateSchedule`.
+
 `npm run verify:unit` runs the coverage run, then the domain tests again under `TZ=UTC`, `TZ=Europe/Paris` and `TZ=America/Toronto` (`npm run test:tz`, which sets `DOMAIN_TZ_RUN=1` so the zone check only runs there). To cover another suite in those runs, add its folder to `test:domain`. The `TZ=` prefixes need a POSIX shell (Linux, macOS, WSL).
 
 ## Budgets
