@@ -5,8 +5,16 @@ import { ELIGIBILITY_CODES, FACTORS } from './codes';
 import type { EligibilityCode } from './codes';
 import { CREDENTIAL_RANK, WEIGHTS } from './constants';
 import { compareIds } from './ids';
+import { indexSchedule } from './lookup';
 import { points } from './rational';
-import { nearMontreal, openToAll, reordered, validSchedule } from './testing/arbitraries';
+import { score } from './scoring';
+import {
+  heavyWeek,
+  nearMontreal,
+  openToAll,
+  reordered,
+  validSchedule,
+} from './testing/arbitraries';
 import {
   P0,
   P12,
@@ -299,6 +307,39 @@ describe('properties over generated schedules', () => {
       { numRuns: 100 },
     );
     expect(multi).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('keeps the score and the candidate set whatever the flags say', () => {
+    let flagged = 0;
+    fc.assert(
+      fc.property(fc.oneof(schedules(), heavyWeek()), (s) => {
+        const index = indexSchedule(s);
+        for (const v of s.visits) {
+          const ranked = rankCandidates(s, v.id);
+          const expected = s.caregivers
+            .filter(
+              (c) => c.id !== v.assignedCaregiverId && checkEligibility(s, v.id, c.id).length === 0,
+            )
+            .map((c) => c.id);
+          expect(ranked.map((c) => c.caregiverId).sort()).toEqual(expected.sort());
+          for (const c of ranked) {
+            if (c.flags.length > 0) flagged++;
+            const { total, breakdown } = score(index, v, index.caregivers.get(c.caregiverId)!);
+            expect({ total: c.total, breakdown: c.breakdown }).toEqual({ total, breakdown });
+            expect(c.total).toBe(c.breakdown.reduce((sum, f) => sum + f.points, 0));
+          }
+          for (let i = 1; i < ranked.length; i++) {
+            const [a, b] = [ranked[i - 1]!, ranked[i]!];
+            expect(
+              a.total > b.total ||
+                (a.total === b.total && compareIds(a.caregiverId, b.caregiverId) < 0),
+            ).toBe(true);
+          }
+        }
+      }),
+      { numRuns: 100 },
+    );
+    expect(flagged).toBeGreaterThan(0);
   }, 30_000);
 
   it('gives the same result twice and on a deep copy', () => {
