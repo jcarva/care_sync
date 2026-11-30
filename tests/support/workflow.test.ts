@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isValidPin, jobLines } from './workflow';
+import { isValidPin, jobLines, runScript } from './workflow';
 
 const real = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
 
@@ -48,5 +48,30 @@ describe('jobLines', () => {
 
   it('returns an empty list for a missing job', () => {
     expect(jobLines(text, 'three')).toEqual([]);
+  });
+});
+
+describe('runScript', () => {
+  const step = (body: string[]): string => ['      - id: x', '        run: |', ...body].join('\n');
+
+  it('stops at the first line indented less than the script body', () => {
+    const text = step([
+      '          echo one',
+      '          echo two',
+      '        shell: bash',
+      '        env:',
+    ]);
+    expect(runScript(text)).toBe('echo one\necho two');
+  });
+
+  it('keeps blank lines inside the script', () => {
+    const text = step(['          echo one', '', '          echo two', '        shell: bash']);
+    expect(runScript(text)).toBe('echo one\n\necho two');
+  });
+
+  it('returns the whole body at the end of the step', () => {
+    expect(
+      runScript(step(['          if true; then', '            echo hi', '          fi'])),
+    ).toBe('if true; then\n  echo hi\nfi');
   });
 });

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkRefs, collectAssetRefs, fileExistsIn, findSymlinks } from './lib/export-check.mjs';
 import { createStaticServer } from './lib/static-server.mjs';
@@ -7,7 +7,9 @@ const BASE_PATH = '/care_sync';
 const OUT = 'out';
 const problems = [];
 
-if (existsSync(OUT)) {
+if (lstatSync(OUT, { throwIfNoEntry: false })?.isSymbolicLink()) {
+  problems.push(`${OUT} is a symbolic link; the Pages upload would publish its target`);
+} else if (existsSync(OUT)) {
   for (const link of findSymlinks(OUT)) {
     problems.push(`${OUT}/${link} is a symbolic link; the Pages upload would publish its target`);
   }

@@ -46,16 +46,26 @@ jobs:
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-            if [ -z "$runs" ] || grep -qv '^completed/' <<<"$runs"; then state=pending; else state=failed; fi
+            if [ -z "$runs" ]; then
+              state=none
+            elif grep -qv '^completed/' <<<"$runs"; then
+              state=pending
+            else
+              state=failed
+            fi
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-              if [ "$state" = pending ]; then
-                echo "::error::Nothing deployed: CI has not finished for $main_sha yet. When it passes, its own completion deploys it."
-              else
-                echo "::error::Nothing deployed: CI did not succeed for $main_sha. Pages keeps the last deployed commit."
-              fi
+              case "$state" in
+                none) echo "::error::Nothing deployed: no CI run found for $main_sha. Pages keeps the last deployed commit until a CI run on main succeeds." ;;
+                pending) echo "::error::Nothing deployed: CI has not finished for $main_sha yet. When it passes, its own completion deploys it." ;;
+                *) echo "::error::Nothing deployed: CI did not succeed for $main_sha. Pages keeps the last deployed commit." ;;
+              esac
               exit 1
             fi
-            echo "::notice::CI has not succeeded for $main_sha yet; its own completion deploys it."
+            if [ "$state" = none ]; then
+              echo "::notice::No CI run found for $main_sha; nothing deployed. Pages keeps the last deployed commit until a CI run on main succeeds."
+            else
+              echo "::notice::CI has not succeeded for $main_sha yet; its own completion deploys it."
+            fi
           fi
   build:
     needs: check

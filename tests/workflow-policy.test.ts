@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isValidPin, jobLines } from './support/workflow';
+import { isValidPin, jobLines, runScript } from './support/workflow';
 
 const dir = '.github/workflows';
 const workflowFiles = (): string[] => readdirSync(dir).filter((name) => name.endsWith('.yml'));
@@ -296,12 +296,8 @@ describe('deploy workflow', () => {
 /** Returns the dedented `run: |` script of the step with the given id in a job. */
 function stepScript(job: string, id: string): string {
   const block = steps(jobLines(deployText(), job)).find((b) => b.includes(`id: ${id}`));
-  const lines = (block ?? '').split('\n');
-  const at = lines.findIndex((line) => /^ +run: \|$/.test(line));
-  if (at === -1) throw new Error(`run block not found for step ${id}`);
-  const body = lines.slice(at + 1);
-  const indent = /^ */.exec(body[0] ?? '')?.[0].length ?? 0;
-  return body.map((line) => line.slice(indent)).join('\n');
+  if (block === undefined) throw new Error(`step not found: ${id}`);
+  return runScript(block);
 }
 function deployText(): string {
   return readWorkflow('deploy.yml');
@@ -375,11 +371,35 @@ describe('deploy check step', () => {
     expect(result.outputs).toBe(`sha=${sha}\ndeploy=false\n`);
   });
 
-  it('fails a manual run when there is no CI run yet', () => {
+  const noRunMessage = `::error::Nothing deployed: no CI run found for ${sha}. Pages keeps the last deployed commit until a CI run on main succeeds.`;
+  const noRunNotice = `::notice::No CI run found for ${sha}; nothing deployed. Pages keeps the last deployed commit until a CI run on main succeeds.`;
+
+  it('fails a manual run with a no-run message when the head has no CI run', () => {
     const result = run('workflow_dispatch', []);
     expect(result.status).toBe(1);
-    expect(result.stdout).toEqual([pendingMessage]);
+    expect(result.stdout).toEqual([noRunMessage]);
+    expect(result.outputs).toBe(`sha=${sha}\ndeploy=false\n`);
   });
+
+  it('gives a no-run notice for a push-triggered run when the head has no CI run', () => {
+    const result = run('workflow_run', []);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEqual([noRunNotice]);
+    expect(result.outputs).toBe(`sha=${sha}\ndeploy=false\n`);
+  });
+
+  it.each([
+    ['completed/failure', 'in_progress/'],
+    ['in_progress/', 'completed/failure'],
+  ])(
+    'fails a manual run as pending when one run failed and another is unfinished (%s, %s)',
+    (...lines) => {
+      const result = run('workflow_dispatch', lines);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toEqual([pendingMessage]);
+      expect(result.outputs).toBe(`sha=${sha}\ndeploy=false\n`);
+    },
+  );
 
   it('deploys a manual run when any push CI run for the head succeeded', () => {
     const result = run('workflow_dispatch', ['completed/failure', 'completed/success']);
