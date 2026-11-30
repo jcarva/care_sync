@@ -6,6 +6,11 @@ export const TIME_ZONE = 'America/Toronto';
 /** Start of the week in local time; weekday 0 is Sunday (as `Date#getUTCDay`). */
 export const WEEK_START = { weekday: 0, minuteOfDay: 0 } as const;
 
+/** Earliest supported instant: 2000-01-01T00:00Z. Validation rejects anything earlier. */
+export const MIN_INSTANT = 946_684_800_000;
+/** Latest supported instant: 2100-01-01T00:00Z. Validation rejects anything later. */
+export const MAX_INSTANT = 4_102_444_800_000;
+
 /** Weekly hours limit, in minutes (40 h). */
 export const OVERTIME_LIMIT_MIN = 2400;
 /** How many times one target visit may be moved by a plan. */

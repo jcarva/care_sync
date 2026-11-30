@@ -15,6 +15,9 @@ export type Id = string;
 /** Milliseconds since the epoch (UTC); whole minutes in valid input. */
 export type Instant = number;
 
+/** A calendar date in Toronto, `YYYY-MM-DD`; sorts chronologically as a string. */
+export type LocalDate = string;
+
 export interface Interval {
   readonly start: Instant;
   readonly end: Instant;
@@ -76,4 +79,24 @@ export interface Schedule {
 export interface ScheduleIssue {
   readonly code: ScheduleError;
   readonly entityId: Id;
+}
+
+/** Minutes of an interval that fall in the week starting on `week`. */
+export interface WeekMinutes {
+  readonly week: LocalDate;
+  readonly minutes: number;
+}
+
+/** The visits of one caregiver that start on one local day, in assignment order. */
+export interface DaySequence {
+  readonly day: LocalDate;
+  readonly visits: readonly Visit[];
+}
+
+/** Where a caregiver travels from to reach a visit, and how long it takes. */
+export interface PreviousLeg {
+  /** The preceding visit, or `null` when the leg starts at the caregiver's home. */
+  readonly previousVisitId: Id | null;
+  readonly from: GeoPoint;
+  readonly minutes: number;
 }

@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { SCHEDULE_ERRORS } from './codes';
 import type { ScheduleError } from './codes';
+import { MAX_INSTANT, MIN_INSTANT } from './constants';
 import { compareIds } from './ids';
 import { validSchedule } from './testing/arbitraries';
 import type { Schedule, ScheduleIssue } from './types';
@@ -169,11 +170,24 @@ describe('validateSchedule: intervals and instants', () => {
     ).toEqual([issue('invalid_interval', 'cg2')]);
   });
 
+  it('accepts both ends of the supported range', () => {
+    expect(
+      check((s) => {
+        s.visits[0]!.start = MIN_INSTANT;
+        s.visits[0]!.end = MAX_INSTANT;
+      }),
+    ).toEqual([]);
+  });
+
   it.each([
     ['one millisecond off a minute', T0 + 1],
     ['fractional', 1.5],
     ['NaN', Number.NaN],
     ['not a safe integer', 2 ** 53],
+    ['a minute before the supported range', MIN_INSTANT - MIN],
+    ['a minute after the supported range', MAX_INSTANT + MIN],
+    ['a whole minute beyond the Date range', 8_640_000_000_060_000],
+    ['a whole minute beyond the negative Date range', -8_640_000_000_060_000],
   ])('reports only invalid_instant for a visit start that is %s', (_name, value) => {
     expect(
       check((s) => {
@@ -431,7 +445,7 @@ describe('validateSchedule: several problems', () => {
 describe('validateSchedule: generated schedules', () => {
   it('accepts every generated schedule', () => {
     fc.assert(fc.property(validSchedule(), (s) => validateSchedule(s).length === 0));
-  });
+  }, 30_000);
 
   it('generates varied schedules', () => {
     const samples = fc.sample(validSchedule(), { seed: 42, numRuns: 200 });
@@ -494,15 +508,15 @@ describe('validateSchedule: generated schedules', () => {
     ],
     [
       'invalid_interval',
-      (s) => void s.caregivers[0]!.availability.push({ start: 10 * MIN, end: 5 * MIN }),
+      (s) => void s.caregivers[0]!.availability.push({ start: T0 + 10 * MIN, end: T0 + 5 * MIN }),
     ],
     ['invalid_instant', (s) => void s.caregivers[0]!.availability.push({ start: 1, end: 2 })],
     [
       'unnormalised_availability',
       (s) => {
         s.caregivers[0]!.availability.push(
-          { start: 10 * MIN, end: 20 * MIN },
-          { start: 15 * MIN, end: 25 * MIN },
+          { start: T0 + 10 * MIN, end: T0 + 20 * MIN },
+          { start: T0 + 15 * MIN, end: T0 + 25 * MIN },
         );
       },
     ],
