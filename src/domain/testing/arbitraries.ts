@@ -9,6 +9,7 @@ import {
   PREFERENCE_TAGS,
   SERVICE_TYPE_CODES,
 } from '../codes';
+import { MAX_INSTANT, MIN_INSTANT } from '../constants';
 import type { Absence, Caregiver, Client, GeoPoint, Id, Interval, Schedule, Visit } from '../types';
 
 /** Sunday 2027-03-07 00:00 in Toronto (UTC-5). */
@@ -28,11 +29,27 @@ const uniqueIds = (minLength: number, maxLength: number): fc.Arbitrary<Id[]> =>
     { minLength, maxLength },
   );
 
-const geoPoint = (): fc.Arbitrary<GeoPoint> =>
+export const geoPoint = (): fc.Arbitrary<GeoPoint> =>
   fc.record({
     lat: fc.double({ min: -90, max: 90, noNaN: true }),
     lon: fc.double({ min: -180, max: 180, noNaN: true }),
   });
+
+/** Whole-minute instants over the supported range, biased towards its ends and the 2027 clock changes. */
+export const supportedInstant = (): fc.Arbitrary<number> =>
+  fc.oneof(
+    fc
+      .integer({ min: MIN_INSTANT / MINUTE_MS, max: MAX_INSTANT / MINUTE_MS })
+      .map((minutes) => minutes * MINUTE_MS),
+    fc.constantFrom(
+      MIN_INSTANT,
+      MAX_INSTANT,
+      Date.UTC(2027, 2, 14, 6, 59),
+      Date.UTC(2027, 2, 14, 7, 0),
+      Date.UTC(2027, 10, 7, 5, 59),
+      Date.UTC(2027, 10, 7, 6, 0),
+    ),
+  );
 
 const subarrayOf = <T>(values: readonly T[], minLength = 0): fc.Arbitrary<T[]> =>
   fc.subarray([...values], { minLength });

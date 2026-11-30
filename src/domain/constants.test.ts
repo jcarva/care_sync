@@ -4,7 +4,9 @@ import {
   ACUITY_RANK,
   CREDENTIAL_RANK,
   EARTH_RADIUS_M,
+  MAX_INSTANT,
   MAX_MOVES_PER_TARGET,
+  MIN_INSTANT,
   OVERTIME_LIMIT_MIN,
   PLANNER_MAX_EVALUATIONS,
   SPEED_KMH,
@@ -18,6 +20,10 @@ describe('constants', () => {
   it('pins the fixed values', () => {
     expect(TIME_ZONE).toBe('America/Toronto');
     expect(WEEK_START).toEqual({ weekday: 0, minuteOfDay: 0 });
+    expect(MIN_INSTANT).toBe(Date.UTC(2000, 0, 1));
+    expect(MIN_INSTANT).toBe(946_684_800_000);
+    expect(MAX_INSTANT).toBe(Date.UTC(2100, 0, 1));
+    expect(MAX_INSTANT).toBe(4_102_444_800_000);
     expect(OVERTIME_LIMIT_MIN).toBe(2400);
     expect(MAX_MOVES_PER_TARGET).toBe(2);
     expect(EARTH_RADIUS_M).toBe(6_371_000);

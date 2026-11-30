@@ -11,13 +11,19 @@ import {
   isMember,
 } from './codes';
 import type { ScheduleError } from './codes';
+import { MAX_INSTANT, MIN_INSTANT } from './constants';
 import { compareIds } from './ids';
 import type { GeoPoint, Id, Interval, Schedule, ScheduleIssue } from './types';
 
 const MINUTE_MS = 60_000;
 
 function isValidInstant(value: number): boolean {
-  return Number.isSafeInteger(value) && value % MINUTE_MS === 0;
+  return (
+    Number.isSafeInteger(value) &&
+    value % MINUTE_MS === 0 &&
+    value >= MIN_INSTANT &&
+    value <= MAX_INSTANT
+  );
 }
 
 function isValidLocation(point: GeoPoint): boolean {
