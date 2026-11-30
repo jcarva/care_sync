@@ -18,7 +18,9 @@
     "test:coverage": "vitest run --coverage",
     "check:export": "node scripts/check-export.mjs",
     "verify:quality": "npm run format:check && npm run lint && npm run typecheck",
-    "verify:unit": "npm run test:coverage",
+    "test:domain": "vitest run src/domain/ --reporter=verbose",
+    "test:tz": "DOMAIN_TZ_RUN=1 TZ=UTC npm run test:domain && DOMAIN_TZ_RUN=1 TZ=Europe/Paris npm run test:domain && DOMAIN_TZ_RUN=1 TZ=America/Toronto npm run test:domain",
+    "verify:unit": "npm run test:coverage && npm run test:tz",
     "verify:build": "npm run build && npm run check:export",
     "verify": "npm run verify:quality && npm run verify:unit && npm run verify:build",
     "prepare": "node scripts/prepare-hooks.mjs"
@@ -40,6 +42,7 @@
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-jsx-a11y": "6.10.2",
+    "fast-check": "4.10.2",
     "husky": "9.1.7",
     "jsdom": "31.0.1",
     "lint-staged": "17.6.0",
