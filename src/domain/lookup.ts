@@ -1,3 +1,4 @@
+import type { PreferenceTag } from './codes';
 import { ACUITY_RANK } from './constants';
 import { compareIds } from './ids';
 import { localDay, weekInterval, weekOf } from './time';
@@ -22,6 +23,25 @@ export const byStartThenId = (a: Visit, b: Visit): number =>
 export const comparePriority = (a: Visit, b: Visit): number =>
   ACUITY_RANK[b.acuity] - ACUITY_RANK[a.acuity] || byStartThenId(a, b);
 
+/**
+ * `list` without the entries of `visit.id`, with `visit` inserted at its assignment-order
+ * position: the caregiver's list after the assignment. A new array; the input is untouched.
+ */
+export function withVisitPlaced(list: readonly Visit[], visit: Visit): Visit[] {
+  const placed: Visit[] = [];
+  let inserted = false;
+  for (const entry of list) {
+    if (entry.id === visit.id) continue;
+    if (!inserted && byStartThenId(visit, entry) < 0) {
+      placed.push(visit);
+      inserted = true;
+    }
+    placed.push(entry);
+  }
+  if (!inserted) placed.push(visit);
+  return placed;
+}
+
 /** Assigned visits grouped by caregiver, each list in assignment order. One pass, no input mutated. */
 export function assignmentsByCaregiver(schedule: Schedule): Map<Id, Visit[]> {
   const groups = new Map<Id, Visit[]>();
@@ -45,6 +65,12 @@ export function clientLocator(schedule: Schedule): (clientId: Id) => GeoPoint {
   };
 }
 
+/** A client's caregiver id lists as sets, for constant-time membership tests. */
+export interface ClientSets {
+  readonly excluded: ReadonlySet<Id>;
+  readonly past: ReadonlySet<Id>;
+}
+
 /**
  * Read-only lookups over one schedule, built once per public call and dropped when the
  * call returns: no state lives between calls. Internal: not re-exported from the entry.
@@ -57,6 +83,10 @@ export interface ScheduleIndex {
   readonly lists: ReadonlyMap<Id, readonly Visit[]>;
   /** Absences per caregiver (start, then id). */
   readonly absences: ReadonlyMap<Id, readonly Absence[]>;
+  /** The excluded and past caregiver ids of a client as sets, memoised in this index. */
+  clientSets(clientId: Id): ClientSets;
+  /** The attributes of a caregiver as a set, memoised in this index. */
+  attributeSet(caregiverId: Id): ReadonlySet<PreferenceTag>;
   /** A client location by id; an unknown client throws. */
   locate(clientId: Id): GeoPoint;
   /** The Toronto day of an instant, memoised in this index. */
@@ -101,8 +131,12 @@ export function indexSchedule(schedule: Schedule): ScheduleIndex {
     return bounds;
   };
 
+  const caregivers = mapById(schedule.caregivers);
+  const clientSets = new Map<Id, ClientSets>();
+  const attributeSets = new Map<Id, ReadonlySet<PreferenceTag>>();
+
   return {
-    caregivers: mapById(schedule.caregivers),
+    caregivers,
     clients,
     visits: mapById(schedule.visits),
     lists: assignmentsByCaregiver(schedule),
@@ -111,6 +145,29 @@ export function indexSchedule(schedule: Schedule): ScheduleIndex {
       const client = clients.get(clientId);
       if (client === undefined) throw new Error(`Unknown client ${clientId}`);
       return client.location;
+    },
+    clientSets(clientId) {
+      let sets = clientSets.get(clientId);
+      if (sets === undefined) {
+        const client = clients.get(clientId);
+        if (client === undefined) throw new Error(`Unknown client ${clientId}`);
+        sets = {
+          excluded: new Set(client.excludedCaregiverIds),
+          past: new Set(client.pastCaregiverIds),
+        };
+        clientSets.set(clientId, sets);
+      }
+      return sets;
+    },
+    attributeSet(caregiverId) {
+      let set = attributeSets.get(caregiverId);
+      if (set === undefined) {
+        const caregiver = caregivers.get(caregiverId);
+        if (caregiver === undefined) throw new Error(`Unknown caregiver ${caregiverId}`);
+        set = new Set(caregiver.attributes);
+        attributeSets.set(caregiverId, set);
+      }
+      return set;
     },
     dayOf,
     weekBounds,

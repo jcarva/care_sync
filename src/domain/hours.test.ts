@@ -2,13 +2,12 @@ import fc from 'fast-check';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { assignmentList, previousLeg } from './assignments';
 import { weeklyMinutes } from './hours';
-import { reordered, validSchedule } from './testing/arbitraries';
+import { nearMontreal, openToAll, reordered, validSchedule } from './testing/arbitraries';
 import { P0, P15, P20, P21, at, caregiverAt, scheduleOf, visitAt } from './testing/fixtures';
 import { intervalMinutes, localDay, minutesPerWeek, weekInterval, weekOf } from './time';
 import { travelMinutes } from './travel';
 import type { Caregiver, Id, LocalDate, Schedule, Visit } from './types';
 import { MINUTE_MS } from './units';
-import { nearMontreal, openToAll } from './testing/arbitraries';
 
 const WEEK = '2027-06-13'; // Sunday; Tuesday 2027-06-15 is inside it
 const NEXT_WEEK = '2027-06-20';
@@ -31,6 +30,19 @@ describe('weeklyMinutes', () => {
       );
       expect(weeklyMinutes(s, 'c', WEEK)).toBe(140);
     }
+  });
+
+  it('treats ids that are property names of objects as plain keys', () => {
+    const s = scheduleOf(
+      [caregiverAt(P0, [], '__proto__')],
+      [
+        visitAt('A', 'A', at(9), at(10), '__proto__'),
+        visitAt('B', 'B', at(10, 30), at(11, 30), '__proto__'),
+      ],
+      { A: P0, B: P20 },
+    );
+    expect(weeklyMinutes(s, '__proto__', WEEK)).toBe(140);
+    expect(weeklyMinutes(s, 'constructor', WEEK)).toBe(0);
   });
 
   it('counts a visit across Saturday midnight in both weeks', () => {
