@@ -137,7 +137,7 @@ describe('checkLicences: exception sets per package', () => {
     };
     const lock = lockOf({
       'node_modules/named': { version: '1.0.0', license: 'LGPL-3.0-or-later' },
-      'node_modules/named-dev': { version: '1.0.0', license: 'MPL-2.0', dev: true },
+      'node_modules/default-dev': { version: '1.0.0', license: 'MPL-2.0', dev: true },
       'node_modules/plain': { version: '1.0.0', license: 'LGPL-3.0-or-later' },
       'node_modules/plain-runtime': { version: '1.0.0', license: 'MPL-2.0' },
     });
@@ -145,6 +145,26 @@ describe('checkLicences: exception sets per package', () => {
     expect(problems).toEqual([
       'node_modules/plain@1.0.0: licence "LGPL-3.0-or-later" is not allowed',
       'node_modules/plain-runtime@1.0.0: licence "MPL-2.0" is not allowed for runtime dependencies',
+    ]);
+  });
+});
+
+describe('checkLicences: exception with a dev-only licence', () => {
+  it('allows an exception licence with a dev-only licence for a named dev dependency and gives the runtime message otherwise', () => {
+    const custom = {
+      ...policy,
+      exceptions: [
+        { licence: 'LGPL-3.0-or-later', packages: ['named', 'named-runtime'], reason: 'x' },
+      ],
+    };
+    const expression = 'LGPL-3.0-or-later AND MPL-2.0';
+    const lock = lockOf({
+      'node_modules/named': { version: '1.0.0', license: expression, dev: true },
+      'node_modules/named-runtime': { version: '1.0.0', license: expression },
+    });
+    const { problems } = checkLicences(lock, custom);
+    expect(problems).toEqual([
+      `node_modules/named-runtime@1.0.0: licence "${expression}" is not allowed for runtime dependencies`,
     ]);
   });
 });
