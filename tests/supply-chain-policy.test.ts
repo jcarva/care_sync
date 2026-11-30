@@ -104,6 +104,36 @@ describe('Dependabot configuration', () => {
       expect(block).toMatch(/update-types:\n\s+- minor\n\s+- patch/);
     }
   });
+
+  const majorIgnores = (block: string): string[] =>
+    [
+      ...block.matchAll(
+        /- dependency-name: (\S+)\n\s+update-types:\n\s+- version-update:semver-major(?:\n|$)/g,
+      ),
+    ]
+      .map((m) => m[1] ?? '')
+      .sort();
+  const blocks = () => dependabot.split(/^ {2}- package-ecosystem:/m).slice(1);
+
+  it('holds major updates of eslint and typescript in the npm block', () => {
+    const [npm = '', actions = ''] = blocks();
+    expect(majorIgnores(npm)).toEqual(['eslint', 'typescript']);
+    expect(majorIgnores(actions)).toEqual([]);
+  });
+
+  it('notices when a major-update hold is removed', () => {
+    const [npm = ''] = blocks();
+    const stripped = npm.replace(
+      /\s+- dependency-name: typescript\n\s+update-types:\n\s+- version-update:semver-major/,
+      '',
+    );
+    expect(stripped).not.toBe(npm);
+    expect(majorIgnores(stripped)).toEqual(['eslint']);
+
+    const minorOnly =
+      '- dependency-name: eslint\n  update-types:\n    - version-update:semver-minor\n';
+    expect(majorIgnores(minorOnly)).toEqual([]);
+  });
 });
 
 describe('third-party notices', () => {
