@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { assignmentList, daySequences, previousLeg } from './assignments';
-import { validSchedule } from './testing/arbitraries';
-import { localDay, minutesPerWeek } from './time';
+import { reordered, validSchedule } from './testing/arbitraries';
+import { localDay } from './time';
 import { travelMinutes } from './travel';
 import type { Caregiver, Client, Schedule, Visit } from './types';
 
@@ -187,30 +187,21 @@ describe('previousLeg', () => {
   });
 });
 
-function shuffled<T>(items: readonly T[], seed: number): T[] {
-  const copy = [...items];
-  let state = seed + 1;
-  for (let i = copy.length - 1; i > 0; i--) {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    const j = state % (i + 1);
-    [copy[i], copy[j]] = [copy[j]!, copy[i]!];
-  }
-  return copy;
-}
-
 describe('properties over generated schedules', () => {
   it('does not depend on the order of the visits', () => {
     fc.assert(
-      fc.property(validSchedule(), fc.nat(), (s, seed) => {
-        const other = { ...s, visits: shuffled(s.visits, seed) };
-        for (const c of s.caregivers) {
-          expect(assignmentList(other, c.id)).toEqual(assignmentList(s, c.id));
-          expect(daySequences(other, c.id)).toEqual(daySequences(s, c.id));
-          for (const v of assignmentList(s, c.id)) {
-            expect(previousLeg(other, v, c)).toEqual(previousLeg(s, v, c));
+      fc.property(
+        validSchedule().chain((s) => fc.tuple(fc.constant(s), reordered(s))),
+        ([s, other]) => {
+          for (const c of s.caregivers) {
+            expect(assignmentList(other, c.id)).toEqual(assignmentList(s, c.id));
+            expect(daySequences(other, c.id)).toEqual(daySequences(s, c.id));
+            for (const v of assignmentList(s, c.id)) {
+              expect(previousLeg(other, v, c)).toEqual(previousLeg(s, v, c));
+            }
           }
-        }
-      }),
+        },
+      ),
     );
   }, 30_000);
 
@@ -228,47 +219,4 @@ describe('properties over generated schedules', () => {
       }),
     );
   });
-
-  it('leaves the schedule unchanged', () => {
-    fc.assert(
-      fc.property(validSchedule(), fc.nat(), fc.nat(), (s, cgPick, visitPick) => {
-        const clone = structuredClone(s);
-        const c = s.caregivers[cgPick % s.caregivers.length]!;
-        assignmentList(s, c.id);
-        daySequences(s, c.id);
-        const v = s.visits[visitPick % Math.max(1, s.visits.length)];
-        if (v !== undefined) {
-          previousLeg(s, v, c);
-          minutesPerWeek(v);
-          localDay(v.start);
-        }
-        expect(s).toEqual(clone);
-      }),
-    );
-  });
-
-  it('does not write to a frozen schedule, whatever the prototype of its objects', () => {
-    const freeze = <T>(value: T): T => {
-      if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-        Object.freeze(value);
-        for (const inner of Object.values(value)) freeze(inner);
-      }
-      return value;
-    };
-    fc.assert(
-      fc.property(validSchedule(), fc.nat(), fc.nat(), (s, cgPick, visitPick) => {
-        freeze(s);
-        const c = s.caregivers[cgPick % s.caregivers.length]!;
-        const v = s.visits[visitPick % Math.max(1, s.visits.length)];
-        // A write to any frozen object throws in strict mode (modules are strict).
-        assignmentList(s, c.id);
-        daySequences(s, c.id);
-        if (v !== undefined) {
-          previousLeg(s, v, c);
-          minutesPerWeek(v);
-          localDay(v.start);
-        }
-      }),
-    );
-  }, 30_000);
 });

@@ -7,7 +7,9 @@
 export * from './assignments';
 export * from './codes';
 export * from './constants';
+export * from './hours';
 export * from './ids';
+export * from './risk';
 export * from './time';
 export * from './travel';
 export type * from './types';

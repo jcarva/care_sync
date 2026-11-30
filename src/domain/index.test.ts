@@ -22,11 +22,17 @@ describe('domain entry', () => {
       'assignmentList',
       'daySequences',
       'previousLeg',
+      'atRisk',
+      'weeklyMinutes',
+      'uncovered',
     ]) {
       expect(typeof (domain as Record<string, unknown>)[name]).toBe('function');
     }
     expect('firstInstantAt' in domain).toBe(false);
     expect('localDateTime' in domain).toBe(false);
+    for (const name of ['brokenBuffers', 'assignmentsByCaregiver', 'clientLocator', 'MINUTE_MS']) {
+      expect(name in domain).toBe(false);
+    }
   });
 
   it('keeps the test generators out of the public entry', () => {
