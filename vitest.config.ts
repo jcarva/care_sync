@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import budgets from './budgets.json' with { type: 'json' };
 
+const { glob, ...domain } = budgets.coverage.domain;
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -14,9 +16,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}', 'scripts/lib/**/*.mjs'],
-      exclude: ['**/*.test.*'],
+      exclude: ['**/*.test.*', 'src/domain/testing/**'],
       reporter: ['text', 'json-summary', 'html'],
-      thresholds: budgets.coverage.global,
+      thresholds: { ...budgets.coverage.global, [glob]: domain },
     },
   },
 });

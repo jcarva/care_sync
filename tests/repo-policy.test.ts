@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import config from '../vitest.config';
+import budgets from '../budgets.json' with { type: 'json' };
 
 const read = (path: string) => readFileSync(path, 'utf8');
 // Config files are read loosely on purpose: the tests assert their shape.
@@ -44,6 +46,18 @@ describe('verify scripts', () => {
         `npm run verify:${name}`,
       ]);
     }
+  });
+
+  it('runs the domain tests under three time zones after the coverage run', () => {
+    expect(pkg.scripts['verify:unit']).toBe('npm run test:coverage && npm run test:tz');
+    expect(pkg.scripts['test:tz']).toBe(
+      [
+        'DOMAIN_TZ_RUN=1 TZ=UTC npm run test:domain',
+        'DOMAIN_TZ_RUN=1 TZ=Europe/Paris npm run test:domain',
+        'DOMAIN_TZ_RUN=1 TZ=America/Toronto npm run test:domain',
+      ].join(' && '),
+    );
+    expect(pkg.scripts['test:domain']).toMatch(/^vitest run src\/domain\//);
   });
 
   it('keeps the prepare script on the hook guard', () => {
@@ -152,5 +166,24 @@ describe('budgets', () => {
     const note = read('CONTRIBUTING.md');
     expect(note).toMatch(/^## Budgets$/m);
     for (const key of Object.keys(budgets)) expect(note).toContain(`\`${key}\``);
+  });
+});
+
+describe('coverage thresholds', () => {
+  it('enforces the domain budget on the domain folder and keeps the global one', () => {
+    const { glob, ...domain } = budgets.coverage.domain;
+    const thresholds = config.test?.coverage?.thresholds as Record<string, unknown>;
+    expect(glob).toBe('src/domain/**');
+    expect(thresholds[glob]).toEqual(domain);
+    expect(domain).toEqual({ lines: 95, statements: 95, functions: 95, branches: 90 });
+    for (const [key, value] of Object.entries(budgets.coverage.global)) {
+      expect(thresholds[key]).toBe(value);
+    }
+  });
+});
+
+describe('dependencies', () => {
+  it('pins fast-check exactly', () => {
+    expect(pkg.devDependencies['fast-check']).toBe('4.10.2');
   });
 });
