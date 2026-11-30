@@ -6,6 +6,7 @@ import type {
   LanguageCode,
   LeaveOpenReason,
   PreferenceTag,
+  RiskReason,
   ScheduleError,
   ServiceTypeCode,
 } from './codes';
@@ -99,4 +100,10 @@ export interface PreviousLeg {
   readonly previousVisitId: Id | null;
   readonly from: GeoPoint;
   readonly minutes: number;
+}
+
+/** An assigned visit at risk, with why: reasons in registry order, without repeats. */
+export interface AtRiskVisit {
+  readonly visitId: Id;
+  readonly reasons: readonly RiskReason[];
 }
