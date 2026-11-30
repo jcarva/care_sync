@@ -10,7 +10,7 @@ import {
   SERVICE_TYPE_CODES,
 } from '../codes';
 import { MAX_INSTANT, MIN_INSTANT } from '../constants';
-import { P0 } from './fixtures';
+import { P0, at } from './fixtures';
 import type { Absence, Caregiver, Client, GeoPoint, Id, Interval, Schedule, Visit } from '../types';
 import { MINUTE_MS } from '../units';
 
@@ -242,4 +242,120 @@ export function openToAll(schedule: Schedule): Schedule {
     })),
     clients: schedule.clients.map((c) => ({ ...c, excludedCaregiverIds: [] })),
   };
+}
+
+/** Latitude step of one minute of travel on the `P0` meridian. */
+const LAT_PER_MINUTE = (45.5432 - P0.lat) / 12;
+
+const onMeridian = (minutesFromP0: number): GeoPoint => ({
+  lat: P0.lat + minutesFromP0 * LAT_PER_MINUTE,
+  lon: P0.lon,
+});
+
+/**
+ * Schedules built to reach and cross the 40-hour line: the week starting Sunday 2027-06-13,
+ * two or three `rn` caregivers with a 06:00-22:00 window every day, homes and clients on
+ * the `P0` meridian (0 to 30 minutes apart), up to two assigned visits of 30 to 300
+ * minutes per caregiver and day (dense caregivers work every slot; weekly totals from 0
+ * to about 4000 minutes, with same-day travel legs) and one to three unassigned visits of 1
+ * to 480 minutes inside a window. Valid by construction.
+ */
+export function heavyWeek(): fc.Arbitrary<Schedule> {
+  const sunday = at(-48);
+  const day = (d: number): number => sunday + d * 24 * 60 * MINUTE_MS;
+  const minute = (m: number): number => m * MINUTE_MS;
+  const place = fc.integer({ min: 0, max: 30 });
+  const clientIds = ['X', 'Y', 'Z'];
+  const background = fc.record({
+    present: fc.boolean(),
+    offset: fc.integer({ min: 0, max: 120 }),
+    length: fc.integer({ min: 30, max: 300 }),
+    client: fc.constantFrom(...clientIds),
+  });
+  const target = fc.record({
+    day: fc.integer({ min: 0, max: 6 }),
+    length: fc.integer({ min: 1, max: 480 }),
+    slack: fc.integer({ min: 0, max: 960 }),
+    client: fc.constantFrom(...clientIds),
+  });
+  return fc
+    .record({
+      homes: fc.array(place, { minLength: 2, maxLength: 3 }),
+      // Per caregiver: a dense caregiver works every slot, no visit shorter than `floor`.
+      loads: fc.array(
+        fc.record({ dense: fc.boolean(), floor: fc.integer({ min: 30, max: 150 }) }),
+        {
+          minLength: 3,
+          maxLength: 3,
+        },
+      ),
+      places: fc.tuple(place, place, place),
+      // Per caregiver, per day, the morning and the afternoon slot.
+      slots: fc.array(fc.array(fc.tuple(background, background), { minLength: 7, maxLength: 7 }), {
+        minLength: 3,
+        maxLength: 3,
+      }),
+      targets: fc.array(target, { minLength: 1, maxLength: 3 }),
+    })
+    .map(({ homes, loads, places, slots, targets }): Schedule => {
+      const caregivers = homes.map((home, i): Caregiver => ({
+        id: `g${i}`,
+        credential: 'rn',
+        languages: ['en'],
+        homeLocation: onMeridian(home),
+        availability: Array.from({ length: 7 }, (_, d) => ({
+          start: day(d) + minute(360),
+          end: day(d) + minute(1320),
+        })),
+        attributes: [],
+      }));
+      const visits: Visit[] = [];
+      const base = (id: Id, client: Id, start: number, length: number): Visit => ({
+        id,
+        clientId: client,
+        start,
+        end: start + minute(length),
+        requiredCredential: 'psw',
+        acuity: 'low',
+        flexibility: 'fixed',
+        serviceType: 'personal_care',
+        assignedCaregiverId: null,
+        leftOpen: null,
+      });
+      caregivers.forEach((caregiver, i) => {
+        slots[i]!.forEach((pair, d) => {
+          pair.forEach((slot, half) => {
+            const load = loads[i]!;
+            if (!slot.present && !load.dense) return;
+            const start = day(d) + minute((half === 0 ? 360 : 840) + slot.offset);
+            visits.push({
+              ...base(
+                `b${i}-${d}-${half}`,
+                slot.client,
+                start,
+                Math.max(slot.length, load.dense ? load.floor : 0),
+              ),
+              assignedCaregiverId: caregiver.id,
+            });
+          });
+        });
+      });
+      targets.forEach((t, i) => {
+        const start = day(t.day) + minute(360 + (t.slack % (960 - t.length + 1)));
+        visits.push(base(`t${i}`, t.client, start, t.length));
+      });
+      return {
+        caregivers,
+        clients: clientIds.map((id, i) => ({
+          id,
+          location: onMeridian(places[i]!),
+          requiredLanguage: null,
+          preferences: [],
+          excludedCaregiverIds: [],
+          pastCaregiverIds: [],
+        })),
+        visits,
+        absences: [],
+      };
+    });
 }

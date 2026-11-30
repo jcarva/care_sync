@@ -29,9 +29,10 @@ export function score(index: ScheduleIndex, visit: Visit, caregiver: Caregiver):
   const others = (index.lists.get(caregiver.id) ?? []).filter((w) => w.id !== visit.id);
 
   const preferences = client.preferences;
-  const matched = preferences.filter((tag) => caregiver.attributes.includes(tag)).length;
+  const attributes = index.attributeSet(caregiver.id);
+  const matched = preferences.filter((tag) => attributes.has(tag)).length;
   const values: Record<Factor, Ratio> = {
-    continuity: client.pastCaregiverIds.includes(caregiver.id) ? ONE : ZERO,
+    continuity: index.clientSets(client.id).past.has(caregiver.id) ? ONE : ZERO,
     travel: remaining(legInto(others, visit, caregiver, index.locate).minutes, TRAVEL_CAP_MIN),
     preferences: preferences.length === 0 ? ONE : ratio(matched, preferences.length),
     workload: remaining(

@@ -111,3 +111,24 @@ export const baseSchedule = (parts: Partial<Schedule> = {}): Schedule => ({
   absences: [],
   ...parts,
 });
+
+/**
+ * One visit per listed length (in minutes), assigned to caregiver `k`, at client `X`, on
+ * consecutive days from `firstDayAt`, each starting 08:00: one visit per day, so no travel
+ * leg between them. The days are 24 hours apart, so the start is 08:00 local time only in a
+ * week without a clock change. Gives a caregiver an exact number of weekly minutes.
+ */
+export const backgroundVisits = (
+  lengths: readonly number[],
+  firstDayAt: number,
+  prefix = 'bg',
+): Visit[] =>
+  lengths.map((minutes, i) => {
+    const start = firstDayAt + (i * 24 + 8) * 60 * MINUTE_MS;
+    return visitAt(`${prefix}${i}`, 'X', start, start + minutes * MINUTE_MS, 'k');
+  });
+
+/** Sunday 2027-06-13 00:00, the first day of the baseline week. */
+export const SUNDAY = at(-48);
+/** Sunday 2027-06-20 00:00, the first day of the following week. */
+export const NEXT_SUNDAY = at(120);

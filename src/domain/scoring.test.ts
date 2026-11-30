@@ -16,6 +16,7 @@ import {
 } from './testing/fixtures';
 import { travelMinutes } from './travel';
 import type { FactorScore, GeoPoint, Schedule, Visit } from './types';
+import { MINUTE_MS } from './units';
 
 const scoreOf = (s: Schedule, caregiverId = 'k', visitId = 'x') => {
   const index = indexSchedule(s);
@@ -27,7 +28,7 @@ const factor = (s: Schedule, name: FactorScore['factor'], caregiverId = 'k'): Fa
 
 /** One 10 hour visit per listed offset (hours from Tuesday midnight), assigned to `k`. */
 const tenHourVisits = (startsInHours: number[], minutes = 600): Visit[] =>
-  startsInHours.map((h, i) => visitAt(`bg${i}`, 'X', at(h), at(h) + minutes * 60_000, 'k'));
+  startsInHours.map((h, i) => visitAt(`bg${i}`, 'X', at(h), at(h) + minutes * MINUTE_MS, 'k'));
 
 describe('preferences', () => {
   it('give 1 for every candidate when the client lists none', () => {
@@ -203,8 +204,8 @@ describe('workload', () => {
 
   it('ignores visits in the previous and the next week', () => {
     const outside = [
-      visitAt('before', 'X', at(-72), at(-72) + 600 * 60_000, 'k'),
-      visitAt('after', 'X', at(120), at(120) + 600 * 60_000, 'k'),
+      visitAt('before', 'X', at(-72), at(-72) + 600 * MINUTE_MS, 'k'),
+      visitAt('after', 'X', at(120), at(120) + 600 * MINUTE_MS, 'k'),
     ];
     expect(factor(withBackground(outside), 'workload').value).toEqual({ num: 1, den: 1 });
   });
@@ -238,13 +239,20 @@ describe('workload', () => {
 describe('score with the visit taken out of its current caregiver', () => {
   it('does not depend on the visit being in the candidate list', () => {
     const background = [
-      visitAt('before', 'X', at(56), at(57), 'k'),
+      visitAt('before', 'Q', at(56), at(57), 'k'),
       visitAt('after', 'X', at(60), at(61), 'k'),
     ];
+    const clients = [baseClient(), { ...baseClient(), id: 'Q', location: P0 }];
     const assigned = baseSchedule({
+      clients,
       visits: [targetVisit({ assignedCaregiverId: 'k' }), ...background],
     });
-    const open = baseSchedule({ visits: [targetVisit(), ...background] });
+    const open = baseSchedule({ clients, visits: [targetVisit(), ...background] });
+    // The leg from the earlier visit (12 minutes) and the 132 minutes of other work are exact.
+    for (const s of [assigned, open]) {
+      expect(factor(s, 'travel').value).toEqual({ num: 4, den: 5 });
+      expect(factor(s, 'workload').value).toEqual({ num: 189, den: 200 });
+    }
     expect(scoreOf(assigned)).toEqual(scoreOf(open));
     expect(X_START).toBe(at(58));
   });

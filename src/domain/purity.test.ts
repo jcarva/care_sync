@@ -58,6 +58,10 @@ function callEveryFunction(s: Schedule, pick: number): string[] {
     const visit = s.visits[pick % Math.max(1, s.visits.length)];
     if (visit !== undefined) domain.checkEligibility(s, visit.id, c.id);
   });
+  call('checkAssignment', () => {
+    const visit = s.visits[pick % Math.max(1, s.visits.length)];
+    if (visit !== undefined) domain.checkAssignment(s, visit.start, visit.id, c.id);
+  });
   call('rankCandidates', () => {
     const visit = s.visits[pick % Math.max(1, s.visits.length)];
     if (visit !== undefined) domain.rankCandidates(s, visit.id);

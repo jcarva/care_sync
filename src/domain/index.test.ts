@@ -27,6 +27,7 @@ describe('domain entry', () => {
       'uncovered',
       'checkEligibility',
       'rankCandidates',
+      'checkAssignment',
     ]) {
       expect(typeof (domain as Record<string, unknown>)[name]).toBe('function');
     }
@@ -40,6 +41,9 @@ describe('domain entry', () => {
       'score',
       'indexSchedule',
       'failingFilters',
+      'filterResults',
+      'flagsFor',
+      'withVisitPlaced',
       'legInto',
       'minutesInWeek',
       'points',

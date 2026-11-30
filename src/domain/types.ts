@@ -1,8 +1,10 @@
 import type {
   AbsenceReason,
   AcuityCode,
-  Factor,
+  AssignmentBlock,
+  AssignmentWarning,
   CredentialCode,
+  Factor,
   FlexibilityCode,
   LanguageCode,
   LeaveOpenReason,
@@ -10,6 +12,7 @@ import type {
   RiskReason,
   ScheduleError,
   ServiceTypeCode,
+  StepFlag,
 } from './codes';
 
 export type Id = string;
@@ -123,9 +126,19 @@ export interface FactorScore {
   readonly points: number;
 }
 
-/** A caregiver who can take a visit, with the total score and its breakdown in factor order. */
+/**
+ * A caregiver who can take a visit, with the total score and its breakdown in factor order,
+ * and the guardrail flags of the assignment (registry order; they never change the score).
+ */
 export interface Candidate {
   readonly caregiverId: Id;
   readonly total: number;
   readonly breakdown: readonly FactorScore[];
+  readonly flags: readonly StepFlag[];
+}
+
+/** The outcome of checking one manual assignment, each list in registry order. */
+export interface AssignmentCheck {
+  readonly blocked: readonly AssignmentBlock[];
+  readonly warnings: readonly AssignmentWarning[];
 }

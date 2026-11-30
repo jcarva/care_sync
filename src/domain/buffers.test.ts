@@ -1,19 +1,12 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { brokenBuffers } from './buffers';
 import { assignmentList } from './assignments';
-import { clientLocator } from './lookup';
+import { brokenBuffers } from './buffers';
+import { clientLocator, indexSchedule } from './lookup';
+import { nearMontreal, openToAll, reordered, validSchedule } from './testing/arbitraries';
 import { P0, P20, P21, at, caregiverAt, scheduleOf, visitAt } from './testing/fixtures';
 import { travelMinutes } from './travel';
-import type { Caregiver, GeoPoint, Schedule } from './types';
-import fc from 'fast-check';
-import { nearMontreal, openToAll, reordered, validSchedule } from './testing/arbitraries';
-import { indexSchedule } from './lookup';
-import type {
-  GeoPoint as RefPoint,
-  Id as RefId,
-  Visit as RefVisit,
-  Interval as RefInterval,
-} from './types';
+import type { Caregiver, GeoPoint, Id, Interval, Schedule, Visit } from './types';
 import { MINUTE_MS } from './units';
 
 const breaksOf = (s: Schedule, cg: Caregiver = s.caregivers[0]!) =>
@@ -166,12 +159,12 @@ describe('brokenBuffers from home', () => {
 
 /** The per-visit version of the buffer check: scans every window for every visit. */
 function referenceBreaks(
-  list: readonly RefVisit[],
+  list: readonly Visit[],
   cg: Caregiver,
-  locate: (clientId: RefId) => RefPoint,
+  locate: (clientId: Id) => GeoPoint,
 ) {
-  const breaks: { fromVisitId: RefId | null; toVisitId: RefId }[] = [];
-  const used = new Set<RefInterval>();
+  const breaks: { fromVisitId: Id | null; toVisitId: Id }[] = [];
+  const used = new Set<Interval>();
   for (const [i, visit] of list.entries()) {
     const previous = list[i - 1];
     if (previous !== undefined && previous.end <= visit.start) {
