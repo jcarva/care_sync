@@ -1,6 +1,7 @@
 import type {
   AbsenceReason,
   AcuityCode,
+  Factor,
   CredentialCode,
   FlexibilityCode,
   LanguageCode,
@@ -106,4 +107,25 @@ export interface PreviousLeg {
 export interface AtRiskVisit {
   readonly visitId: Id;
   readonly reasons: readonly RiskReason[];
+}
+
+/** An exact non-negative rational in lowest terms: integers, `den >= 1`, `gcd(num, den) = 1`; zero is `{ num: 0, den: 1 }`. */
+export interface Ratio {
+  readonly num: number;
+  readonly den: number;
+}
+
+/** One factor of a candidate's score: its exact value, its weight and the points it adds. */
+export interface FactorScore {
+  readonly factor: Factor;
+  readonly value: Ratio;
+  readonly weight: number;
+  readonly points: number;
+}
+
+/** A caregiver who can take a visit, with the total score and its breakdown in factor order. */
+export interface Candidate {
+  readonly caregiverId: Id;
+  readonly total: number;
+  readonly breakdown: readonly FactorScore[];
 }
