@@ -15,12 +15,12 @@ const ci = read('.github/workflows/ci.yml');
 describe('verify scripts', () => {
   it('chains the CI checks', () => {
     expect(pkg.scripts.verify).toBe(
-      'npm run verify:quality && npm run verify:unit && npm run verify:build && npm run verify:licences',
+      'npm run verify:quality && npm run verify:unit && npm run verify:build && npm run verify:e2e && npm run verify:licences',
     );
   });
 
   it('runs exactly the matching script in each CI job', () => {
-    for (const name of ['quality', 'unit', 'build', 'licences']) {
+    for (const name of ['quality', 'unit', 'build', 'e2e', 'licences']) {
       const runs = jobLines(ci, name)
         .filter((line) => /^\s+- run: /.test(line))
         .map((line) => line.replace(/^\s+- run: /, ''));
@@ -29,6 +29,13 @@ describe('verify scripts', () => {
         `npm run verify:${name}`,
       ]);
     }
+  });
+
+  it('runs the browser tests with Playwright', () => {
+    expect(pkg.scripts['verify:e2e']).toBe('playwright test');
+    expect(pkg.scripts['e2e:browsers']).toBe(
+      'playwright install --with-deps chromium firefox webkit',
+    );
   });
 
   it('runs the domain tests under three time zones after the coverage run', () => {
@@ -66,8 +73,8 @@ describe('CI workflow', () => {
     expect(ci.match(/^ *permissions:/gm)).toHaveLength(1);
   });
 
-  it('defines the four jobs, each with a timeout', () => {
-    for (const name of ['quality', 'unit', 'build', 'licences']) {
+  it('defines the CI jobs, each with a timeout', () => {
+    for (const name of ['quality', 'unit', 'build', 'e2e', 'licences']) {
       const lines = jobLines(ci, name);
       expect(lines.length, name).toBeGreaterThan(0);
       expect(

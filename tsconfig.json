@@ -30,6 +30,7 @@
     ".next/types/**/*.ts",
     "src",
     "tests",
+    "e2e",
     "*.ts",
     ".next/dev/types/**/*.ts"
   ],
